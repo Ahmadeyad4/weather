@@ -95,18 +95,21 @@ class SettingsActivity : Activity() {
         }
         wrap.addView(Ui.text(this, "تجربة شكل الخلفية", 17f))
         wrap.addView(Ui.text(this, "تطبّق الحالة فوراً لمعاينتها", 13f, muted))
-        val line = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        listOf("rain" to "🌧️ مطر", "snow" to "❄️ ثلج", "storm" to "⛈️ عاصفة", "fog" to "🌫️ ضباب", "clear" to "☀️ صحو").forEach { (k, n) ->
-            line.addView(Ui.text(this, n, 13f).apply {
-                gravity = Gravity.CENTER
-                background = Ui.card(this@SettingsActivity, 0xFF2C3646.toInt(), 14)
-                setPadding(Ui.dp(this@SettingsActivity, 4), Ui.dp(this@SettingsActivity, 10), Ui.dp(this@SettingsActivity, 4), Ui.dp(this@SettingsActivity, 10))
-                Ui.press(this) { test(k) }
-            }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
-                marginEnd = Ui.dp(this@SettingsActivity, 6)
-            })
+        val all = listOf("rain" to "🌧️ مطر", "snow" to "❄️ ثلج", "storm" to "⛈️ عاصفة", "fog" to "🌫️ ضباب", "dust" to "🏜️ غبار", "clear" to "☀️ صحو")
+        all.chunked(3).forEachIndexed { r, rowItems ->
+            val line = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            rowItems.forEach { (k, n) ->
+                line.addView(Ui.text(this, n, 13f).apply {
+                    gravity = Gravity.CENTER
+                    background = Ui.card(this@SettingsActivity, 0xFF2C3646.toInt(), 14)
+                    setPadding(Ui.dp(this@SettingsActivity, 4), Ui.dp(this@SettingsActivity, 10), Ui.dp(this@SettingsActivity, 4), Ui.dp(this@SettingsActivity, 10))
+                    Ui.press(this) { test(k) }
+                }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    marginEnd = Ui.dp(this@SettingsActivity, 6)
+                })
+            }
+            wrap.addView(line, lp(if (r == 0) 12 else 6))
         }
-        wrap.addView(line, lp(12))
         return wrap
     }
 
@@ -183,6 +186,22 @@ class SettingsActivity : Activity() {
 
         section("شكل المطر", styleRows())
 
+        section("الوقت", listOf(
+            switchRow("تدرّج الوقت", "الخلفية تغمق بالليل وتتلوّن عند الفجر والغروب حسب شروق وغروب مدينتك", Fx.todOn(this)) { v ->
+                Fx.setTodOn(this, v)
+            }
+        ))
+
+        section("الصوت والتنبيه", listOf(
+            switchRow("صوت المطر", "داخل التطبيق فقط، ويقوى كل ما زادت الغزارة", RainSound.enabled(this)) { v ->
+                RainSound.setEnabled(this, v)
+            },
+            switchRow("تنبيه قبل المطر", "إشعار قبل ما يبدأ المطر بساعة أو ساعتين (يفحص كل 15 دقيقة تقريباً)", Alerts.isOn(this)) { v ->
+                setAlert(v)
+            },
+            row("جرّب الإشعار", "يرسل إشعار تجريبي الآن") { testAlert() }
+        ))
+
         section("خلفية القفل", listOf(
             row("معرض الخلفيات", "اختر من خلفيات جاهزة داخل التطبيق") {
                 startActivityForResult(Intent(this, GalleryActivity::class.java), 2)
@@ -211,6 +230,21 @@ class SettingsActivity : Activity() {
             row("البحث عن تحديث", "الإصدار الحالي: $ver") { updateApp() }
         ))
         box.addView(Ui.text(this, "بيانات الطقس من Open-Meteo", 12f, muted).apply { gravity = Gravity.CENTER }, lp(24))
+    }
+
+    private fun setAlert(on: Boolean) {
+        if (on && !Alerts.canNotify(this)) requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 6)
+        Alerts.setOn(this, on)
+        toast(if (on) "تم تفعيل تنبيه المطر" else "تم إيقاف تنبيه المطر")
+    }
+
+    private fun testAlert() {
+        if (!Alerts.canNotify(this)) {
+            requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 6)
+            toast("اسمح بالإشعارات ثم اضغط «جرّب الإشعار» مرة ثانية.")
+        } else {
+            Alerts.notifyRain(this, 1, Fx.intensity(this), Core.city(this))
+        }
     }
 
     private fun toast(s: String) = Toast.makeText(this, s, Toast.LENGTH_LONG).show()
@@ -257,6 +291,11 @@ class SettingsActivity : Activity() {
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (requestCode == 5) enableLive()
+        if (requestCode == 6 && grantResults.firstOrNull() != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            Alerts.setOn(this, false)
+            toast("بدون إذن الإشعارات ما يوصلك التنبيه.")
+            build()
+        }
     }
 
     private fun enableLive() {

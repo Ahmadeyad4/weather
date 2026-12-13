@@ -26,6 +26,8 @@ class RainWallpaperService : WallpaperService() {
         private var cond = "clear"
         private var style = ""
         private var level = -1f
+        private var wind = -1f
+        private var east = 0f
         private var lastCheck = 0L
         private val fx = WeatherRenderer(resources.displayMetrics.density)
 
@@ -79,12 +81,17 @@ class RainWallpaperService : WallpaperService() {
             val ctx = this@RainWallpaperService
             val c = Core.prefs(ctx).getString("cond", "clear") ?: "clear"
             val s = Fx.style(ctx)
-            val k = Fx.intensity(ctx)
-            if (force || c != cond || s != style || abs(k - level) > 0.04f) {
+            val k = Fx.levelOf(ctx, c)
+            fx.setTime(Fx.timeTint(ctx))
+            val wd = Fx.wind01(ctx)
+            val ea = Fx.windEast(ctx)
+            if (force || c != cond || s != style || abs(k - level) > 0.04f || abs(wd - wind) > 0.06f || (ea > 0.15f) != (east > 0.15f)) {
                 cond = c
                 style = s
                 level = k
-                fx.configure(cond, style, level)
+                wind = wd
+                east = ea
+                fx.configure(cond, style, level, wind, east)
             }
         }
 

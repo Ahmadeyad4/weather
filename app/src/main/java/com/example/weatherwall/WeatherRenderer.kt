@@ -9,6 +9,7 @@ import android.graphics.Path
 import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Shader
+import kotlin.math.abs
 import kotlin.math.sin
 import kotlin.random.Random
 
@@ -30,6 +31,10 @@ class WeatherRenderer(private val dens: Float) {
     private var cond = "clear"
     private var style = "glass"
     private var k = 0.5f
+    private var wind = 0.2f
+    private var east = 0f
+    private var xMin = 0f
+    private var xRng = 0f
 
     private var glassOn = false
     private var streaksOn = false
@@ -48,6 +53,20 @@ class WeatherRenderer(private val dens: Float) {
 
     private var flash = 0
     private var fogShift = 0f
+
+    /** Called when lightning strikes, with how far it is (0 close .. 1 far): lets the app play thunder after a delay. */
+    var onThunder: ((Float) -> Unit)? = null
+    private val boltPath = Path()
+    private val branchPath = Path()
+
+    // time of day
+    private var tDark = 0f
+    private var tWarm = 0f
+    private var tDawn = true
+    private val warmP = Paint()
+
+    // dust
+    private var dustPts = FloatArray(0)
 
     // snow
     private var n = 0
@@ -80,9 +99,9 @@ class WeatherRenderer(private val dens: Float) {
     // streaks
     private class Layer(
         val n: Int, val speed: Float, val len: Float, val alpha: Int, val width: Float,
-        xRange: Float, h: Int
+        xMin: Float, xRange: Float, h: Int
     ) {
-        val x = FloatArray(n) { Random.nextFloat() * xRange }
+        val x = FloatArray(n) { xMin + Random.nextFloat() * xRange }
         val y = FloatArray(n) { Random.nextFloat() * (h + len) - len }
         val v = FloatArray(n) { speed * (0.85f + Random.nextFloat() * 0.3f) }
         val pts = FloatArray(n * 4)
@@ -112,6 +131,7 @@ class WeatherRenderer(private val dens: Float) {
         h = height
         dst.set(0, 0, w, h)
         dropFrost()
+        buildWarm()
         reset()
     }
 
@@ -121,10 +141,36 @@ class WeatherRenderer(private val dens: Float) {
         dropFrost()
     }
 
-    fun configure(cond: String, style: String, level: Float) {
+    /** Light of the moment: darker at night, a warm glow around sunrise (pink) and sunset (orange). */
+    fun setTime(t: Fx.Tint) {
+        val same = abs(t.dark - tDark) < 0.01f && abs(t.warm - tWarm) < 0.01f && t.dawn == tDawn
+        if (same) return
+        tDark = t.dark
+        tWarm = t.warm
+        tDawn = t.dawn
+        buildWarm()
+    }
+
+    private fun buildWarm() {
+        if (h == 0 || tWarm <= 0.01f) {
+            warmP.shader = null
+            return
+        }
+        val a = (tWarm * 110f).toInt().coerceIn(0, 255)
+        val cols = if (tDawn)
+            intArrayOf(Color.argb(0, 255, 170, 150), Color.argb(a / 4, 255, 170, 150), Color.argb(a, 255, 150, 100))
+        else
+            intArrayOf(Color.argb(a / 3, 120, 60, 130), Color.argb(a * 45 / 100, 255, 120, 60), Color.argb(a, 255, 90, 40))
+        warmP.shader = LinearGradient(0f, 0f, 0f, h.toFloat(), cols, floatArrayOf(0f, 0.55f, 1f), Shader.TileMode.CLAMP)
+    }
+
+    /** [wind01]: wind strength 0..1. [east]: -1..1, positive when the wind blows toward the right of the screen. */
+    fun configure(cond: String, style: String, level: Float, wind01: Float = 0.2f, east: Float = 0f) {
         this.cond = cond
         this.style = style
         this.k = level.coerceIn(0.05f, 1f)
+        this.wind = wind01.coerceIn(0f, 1f)
+        this.east = east.coerceIn(-1f, 1f)
         reset()
     }
 
@@ -153,12 +199,25 @@ class WeatherRenderer(private val dens: Float) {
         flash = 0
         val e = eff()
 
-        n = if (cond == "snow") lerp(50f, 320f, e).toInt() else 0
+        val dustOn = cond == "dust"
+        n = when (cond) {
+            "snow" -> lerp(50f, 320f, e).toInt()
+            "dust" -> lerp(90f, 380f, e).toInt()
+            else -> 0
+        }
         px = FloatArray(n) { Random.nextFloat() * w }
         py = FloatArray(n) { Random.nextFloat() * h }
-        pv = FloatArray(n) { (1.2f + Random.nextFloat() * 3f) * dens }
-        pl = FloatArray(n) { (1.5f + Random.nextFloat() * 3.5f) * dens }
+        pv = FloatArray(n) { (if (dustOn) 2.5f + Random.nextFloat() * 4f else 1.2f + Random.nextFloat() * 3f) * dens }
+        pl = FloatArray(n) { (if (dustOn) 5f + Random.nextFloat() * 14f else 1.5f + Random.nextFloat() * 3.5f) * dens }
         ph = FloatArray(n) { Random.nextFloat() * 6.28f }
+        dustPts = if (dustOn) FloatArray(n * 4) else FloatArray(0)
+        if (dustOn) {
+            val ma = lerp(40f, 130f, e).toInt()
+            mist.shader = LinearGradient(
+                0f, h * 0.35f, 0f, h.toFloat(),
+                Color.argb(0, 200, 160, 100), Color.argb(ma, 200, 160, 100), Shader.TileMode.CLAMP
+            )
+        }
 
         if (glassOn) initGlass(e)
         if (streaksOn) initStreaks(e)
@@ -188,13 +247,17 @@ class WeatherRenderer(private val dens: Float) {
         val wid = floatArrayOf(0.5f, 0.75f, 1f)
         val baseSpeed = lerp(16f, 32f, e) * dens
         val baseLen = lerp(26f, 52f, e) * dens
-        slant = lerp(0.10f, 0.28f, e) + (if (stormOn) 0.10f else 0f)
+        // tilt follows the real wind: stronger wind = more slanted rain, leaning the way the wind blows
+        val mag = (0.05f + 0.07f * e + 0.5f * wind + (if (stormOn) 0.06f else 0f)).coerceAtMost(0.8f)
+        slant = if (east > 0.15f) -mag else mag
         darkA = lerp(35f, 105f, e).toInt()
-        val xr = w + slant * h
+        val reach = abs(slant) * h
+        xMin = if (slant < 0f) -reach else 0f
+        xRng = w + reach
         layers = Array(3) { i ->
             Layer(
                 maxOf(4, (total * share[i]).toInt()), baseSpeed * spd[i], baseLen * lens[i],
-                alp[i], dens * wid[i], xr, h
+                alp[i], dens * wid[i], xMin, xRng, h
             )
         }
         val ma = (e * e * 85f).toInt().coerceIn(0, 255)
@@ -254,14 +317,75 @@ class WeatherRenderer(private val dens: Float) {
                 if (streaksOn) streakStep()
                 if (ripplesOn) rippleStep()
                 if (flash > 0) flash--
-                else if (stormOn && Random.nextFloat() < 0.006f) flash = 7
+                else if (stormOn && Random.nextFloat() < 0.007f) strike()
             }
             "snow" -> snowStep()
+            "dust" -> dustStep()
             "fog" -> {
                 fogShift += 0.6f * dens
                 if (fogShift > w) fogShift = 0f
             }
             else -> {}
+        }
+    }
+
+    /** A lightning bolt now (also used by the preview button). */
+    fun strike() {
+        if (w == 0 || h == 0) return
+        flash = 14
+        buildBolt()
+        onThunder?.invoke(Random.nextFloat())
+    }
+
+    private fun buildBolt() {
+        boltPath.reset()
+        branchPath.reset()
+        var qx = w * (0.15f + 0.7f * Random.nextFloat())
+        var qy = 0f
+        val seg = 16
+        val dy = h * (0.4f + 0.3f * Random.nextFloat()) / seg
+        val branchAt = 4 + Random.nextInt(6)
+        var ax = qx
+        var ay = qy
+        boltPath.moveTo(qx, qy)
+        for (i in 1..seg) {
+            qx += (Random.nextFloat() - 0.5f) * w * 0.10f
+            qy += dy * (0.7f + Random.nextFloat() * 0.6f)
+            boltPath.lineTo(qx, qy)
+            if (i == branchAt) {
+                ax = qx
+                ay = qy
+            }
+        }
+        val dir = if (Random.nextBoolean()) 1f else -1f
+        branchPath.moveTo(ax, ay)
+        for (i in 0 until 7) {
+            ax += dir * w * (0.02f + 0.04f * Random.nextFloat())
+            ay += dy * (0.5f + Random.nextFloat() * 0.6f)
+            branchPath.lineTo(ax, ay)
+        }
+    }
+
+    private fun dustDir() = if (east < -0.15f) -1f else 1f
+
+    private fun dustStep() {
+        val d = dustDir()
+        val wf = w.toFloat()
+        val hf = h.toFloat()
+        val push = 0.6f + wind * 2.2f + k
+        fogShift += (0.5f + wind * 3f) * dens
+        if (fogShift > wf * 1.4f) fogShift = 0f
+        for (i in 0 until n) {
+            ph[i] += 0.05f
+            px[i] += d * pv[i] * push
+            py[i] += sin(ph[i]) * 0.5f * dens
+            if (d > 0f && px[i] > wf + pl[i]) {
+                px[i] = -pl[i]
+                py[i] = Random.nextFloat() * hf
+            } else if (d < 0f && px[i] < -pl[i]) {
+                px[i] = wf + pl[i]
+                py[i] = Random.nextFloat() * hf
+            }
         }
     }
 
@@ -296,14 +420,13 @@ class WeatherRenderer(private val dens: Float) {
 
     private fun streakStep() {
         val hf = h.toFloat()
-        val xr = w + slant * h
         for (l in layers) {
             for (i in 0 until l.n) {
                 l.x[i] -= slant * l.v[i]
                 l.y[i] += l.v[i]
                 if (l.y[i] - l.len > hf) {
                     l.y[i] = -Random.nextFloat() * hf * 0.15f
-                    l.x[i] = Random.nextFloat() * xr
+                    l.x[i] = xMin + Random.nextFloat() * xRng
                 }
             }
         }
@@ -328,7 +451,9 @@ class WeatherRenderer(private val dens: Float) {
         for (i in 0 until n) {
             ph[i] += 0.04f
             py[i] += pv[i]
-            px[i] += sin(ph[i]) * 1.2f * dens
+            px[i] += sin(ph[i]) * 1.2f * dens + (if (east > 0.15f) 1f else -1f) * wind * 2.5f * dens
+            if (px[i] < -pl[i]) px[i] = w + pl[i]
+            else if (px[i] > w + pl[i]) px[i] = -pl[i]
             if (py[i] > hf + pl[i]) {
                 py[i] = -pl[i]
                 px[i] = Random.nextFloat() * w
@@ -384,11 +509,31 @@ class WeatherRenderer(private val dens: Float) {
                 if (streaksOn) streakPaint(cv)
                 if (ripplesOn) ripplePaint(cv)
                 if (streaksOn) cv.drawRect(0f, hf * 0.6f, wf, hf, mist)
-                if (flash > 0) {
-                    paint.style = Paint.Style.FILL
-                    paint.color = Color.argb((flash * 20).coerceIn(0, 255), 255, 255, 255)
-                    cv.drawRect(0f, 0f, wf, hf, paint)
+            }
+            "dust" -> {
+                paint.style = Paint.Style.FILL
+                paint.color = Color.argb(lerp(45f, 135f, k).toInt(), 190, 150, 90)
+                cv.drawRect(0f, 0f, wf, hf, paint)
+                val d = dustDir()
+                paint.color = Color.argb(lerp(20f, 60f, k).toInt(), 225, 190, 130)
+                for (i in 0 until 3) {
+                    val off = ((fogShift + i * wf / 3f) % (wf * 1.4f)) - wf * 0.2f
+                    cv.drawCircle(if (d > 0f) off else wf - off, hf * (0.25f + 0.25f * i), wf * 0.6f, paint)
                 }
+                cv.drawRect(0f, hf * 0.35f, wf, hf, mist)
+                for (i in 0 until n) {
+                    val j = i * 4
+                    dustPts[j] = px[i]
+                    dustPts[j + 1] = py[i]
+                    dustPts[j + 2] = px[i] - d * pl[i] * (0.6f + wind * 1.5f)
+                    dustPts[j + 3] = py[i]
+                }
+                paint.style = Paint.Style.STROKE
+                paint.strokeCap = Paint.Cap.ROUND
+                paint.strokeWidth = maxOf(1f, 1.4f * dens)
+                paint.color = Color.argb(lerp(70f, 150f, k).toInt(), 235, 205, 150)
+                cv.drawLines(dustPts, 0, n * 4, paint)
+                paint.style = Paint.Style.FILL
             }
             "snow" -> {
                 paint.style = Paint.Style.FILL
@@ -408,6 +553,51 @@ class WeatherRenderer(private val dens: Float) {
                 }
             }
             else -> {}
+        }
+        timePaint(cv)
+        if (flash > 0 && stormOn) lightningPaint(cv)
+    }
+
+    /** Night darkening and the dawn/dusk glow, over everything except lightning. */
+    private fun timePaint(cv: Canvas) {
+        val wf = w.toFloat()
+        val hf = h.toFloat()
+        paint.style = Paint.Style.FILL
+        if (tDark > 0.01f) {
+            paint.color = Color.argb((tDark * 100f).toInt().coerceIn(0, 255), 8, 14, 42)
+            cv.drawRect(0f, 0f, wf, hf, paint)
+        }
+        if (tWarm > 0.01f && warmP.shader != null) cv.drawRect(0f, 0f, wf, hf, warmP)
+    }
+
+    /** White flash (a quick double flicker) and the bolt itself. */
+    private fun lightningPaint(cv: Canvas) {
+        val a = when {
+            flash >= 12 -> 1f
+            flash >= 10 -> 0.3f
+            flash >= 7 -> 0.9f
+            else -> flash / 7f * 0.4f
+        }
+        paint.style = Paint.Style.FILL
+        paint.color = Color.argb((a * 120f).toInt().coerceIn(0, 255), 235, 240, 255)
+        cv.drawRect(0f, 0f, w.toFloat(), h.toFloat(), paint)
+        if (flash >= 7) {
+            paint.style = Paint.Style.STROKE
+            paint.strokeCap = Paint.Cap.ROUND
+            paint.strokeJoin = Paint.Join.ROUND
+            paint.strokeWidth = 10f * dens
+            paint.color = Color.argb((a * 70f).toInt().coerceIn(0, 255), 170, 190, 255)
+            cv.drawPath(boltPath, paint)
+            paint.strokeWidth = 2.8f * dens
+            paint.color = Color.argb((a * 255f).toInt().coerceIn(0, 255), 255, 255, 255)
+            cv.drawPath(boltPath, paint)
+            paint.strokeWidth = 5f * dens
+            paint.color = Color.argb((a * 50f).toInt().coerceIn(0, 255), 170, 190, 255)
+            cv.drawPath(branchPath, paint)
+            paint.strokeWidth = 1.6f * dens
+            paint.color = Color.argb((a * 230f).toInt().coerceIn(0, 255), 255, 255, 255)
+            cv.drawPath(branchPath, paint)
+            paint.style = Paint.Style.FILL
         }
     }
 

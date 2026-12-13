@@ -11,7 +11,7 @@ class Day(val date: String, val code: Int, val max: Double, val min: Double)
 class Forecast(
     val temp: Double, val feels: Double, val humidity: Int, val wind: Double,
     val code: Int, val isDay: Boolean, val hours: List<Hour>, val days: List<Day>,
-    val precip: Double = 0.0
+    val precip: Double = 0.0, val windDir: Double = Double.NaN
 )
 class Place(val name: String, val sub: String, val lat: Double, val lon: Double)
 
@@ -51,7 +51,7 @@ object Weather {
             cur.optDouble("temperature_2m"), cur.optDouble("apparent_temperature"),
             cur.optInt("relative_humidity_2m"), cur.optDouble("wind_speed_10m"),
             cur.optInt("weather_code"), cur.optInt("is_day", 1) == 1, hours, days,
-            cur.optDouble("precipitation", 0.0)
+            cur.optDouble("precipitation", 0.0), cur.optDouble("wind_direction_10m", Double.NaN)
         )
     }
 
@@ -68,12 +68,13 @@ object Weather {
         val lon = p.getFloat("lon", Core.DEF_LON)
         val txt = get(
             "https://api.open-meteo.com/v1/forecast?latitude=$lat&longitude=$lon" +
-                "&current=temperature_2m,apparent_temperature,relative_humidity_2m,weather_code,wind_speed_10m,is_day,precipitation" +
+                "&current=temperature_2m,apparent_temperature,relative_humidity_2m,weather_code,wind_speed_10m,is_day,precipitation,wind_direction_10m" +
                 "&hourly=temperature_2m,weather_code" +
-                "&daily=weather_code,temperature_2m_max,temperature_2m_min" +
+                "&daily=weather_code,temperature_2m_max,temperature_2m_min,sunrise,sunset" +
                 "&timezone=auto&forecast_days=6"
         )
         val f = parse(txt)
+        try { Fx.saveSun(c, JSONObject(txt)) } catch (e: Exception) {}
         if (p.getFloat("lat", Core.DEF_LAT) == lat && p.getFloat("lon", Core.DEF_LON) == lon)
             p.edit().putString("cache", txt).putLong("cache_time", System.currentTimeMillis()).apply()
         return f

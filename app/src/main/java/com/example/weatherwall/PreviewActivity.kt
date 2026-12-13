@@ -21,7 +21,10 @@ import java.io.File
 
 /** The wallpaper picture with the weather animated on it, shown full screen inside the app. */
 class PreviewView(ctx: Context) : View(ctx) {
-    val fx = WeatherRenderer(ctx.resources.displayMetrics.density)
+    val fx = WeatherRenderer(ctx.resources.displayMetrics.density).also { r ->
+        val app = ctx.applicationContext
+        r.onThunder = { far -> RainSound.thunder(app, far) }
+    }
     private var raw: Bitmap? = null
     private var fitted: Bitmap? = null
     private var sourceSet = false
@@ -103,7 +106,12 @@ class PreviewActivity : Activity() {
     private var cond = "clear"
     private var style = "glass"
     private var level = 0.5f
+    private var wind = 0.2f
+    private var east = 0f
+    private lateinit var windText: TextView
     private var lastApply = 0L
+    private var todMode = "auto"
+    private val todChips = LinkedHashMap<String, TextView>()
     private val on = 0xFF3D7BD9.toInt()
     private val off = 0xFF2C3646.toInt()
 
@@ -116,9 +124,11 @@ class PreviewActivity : Activity() {
         hideBars()
 
         cond = Core.prefs(this).getString("cond", "clear") ?: "clear"
-        if (cond != "rain" && cond != "storm" && cond != "snow") cond = "rain"
+        if (cond != "rain" && cond != "storm" && cond != "snow" && cond != "dust") cond = "rain"
         style = Fx.style(this)
         level = Fx.intensity(this)
+        wind = Fx.wind01(this)
+        east = Fx.windEast(this)
 
         pv = PreviewView(this)
         pv.setOnClickListener { panel.visibility = if (panel.visibility == View.VISIBLE) View.GONE else View.VISIBLE }
@@ -138,7 +148,18 @@ class PreviewActivity : Activity() {
             Ui.press(this) { finish() }
         })
         status = Ui.text(this, "", 16f, bold = true).apply { setShadowLayer(6f, 0f, 2f, Color.BLACK) }
-        top.addView(status)
+        top.addView(status, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        val snd = Ui.text(this, if (RainSound.enabled(this)) "🔊" else "🔇", 24f).apply {
+            setPadding(dp(12), dp(6), dp(12), dp(6))
+            contentDescription = "صوت المطر"
+        }
+        snd.setOnClickListener {
+            val on = !RainSound.enabled(this)
+            RainSound.setEnabled(this, on)
+            snd.text = if (on) "🔊" else "🔇"
+            RainSound.update(this, cond, level)
+        }
+        top.addView(snd)
         root.addView(top, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP))
 
         // bottom panel
@@ -148,8 +169,17 @@ class PreviewActivity : Activity() {
             setPadding(dp(14), dp(14), dp(14), dp(12))
         }
         panel.addView(Ui.text(this, "الجو (للمعاينة فقط)", 12f, 0xFF9AA7B8.toInt()))
-        val conds = listOf("rain" to "🌧️ مطر", "storm" to "⛈️ عاصفة", "snow" to "❄️ ثلج", "fog" to "🌫️ ضباب", "clear" to "☀️ صحو")
-        panel.addView(chipRow(conds.map { it.first to it.second }, condChips) { k -> cond = k; applyFx() })
+        val pickCond = { k: String ->
+            if (k == "storm" && cond == "storm") pv.fx.strike() else { cond = k; applyFx() }
+        }
+        panel.addView(chipRow(listOf("rain" to "🌧️ مطر", "storm" to "⛈️ عاصفة", "snow" to "❄️ ثلج"), condChips, pickCond))
+        panel.addView(chipRow(listOf("fog" to "🌫️ ضباب", "dust" to "🏜️ غبار", "clear" to "☀️ صحو"), condChips, pickCond))
+
+        panel.addView(Ui.text(this, "الوقت (للمعاينة فقط)", 12f, 0xFF9AA7B8.toInt()).apply { setPadding(0, dp(10), 0, 0) })
+        panel.addView(chipRow(
+            listOf("auto" to "تلقائي", "dawn" to "🌅 فجر", "day" to "☀️ نهار", "dusk" to "🌇 غروب", "night" to "🌙 ليل"),
+            todChips
+        ) { k -> todMode = k; applyFx() })
 
         panel.addView(Ui.text(this, "شكل المطر (يُحفظ)", 12f, 0xFF9AA7B8.toInt()).apply { setPadding(0, dp(10), 0, 0) })
         panel.addView(chipRow(Fx.styles.map { it.id to it.short }, styleChips) { k ->
@@ -177,7 +207,26 @@ class PreviewActivity : Activity() {
                 override fun onStopTrackingTouch(sb: SeekBar?) { applyFx() }
             })
         })
-        panel.addView(Ui.text(this, "الغزارة بالخلفية الفعلية تتبع الطقس الحقيقي تلقائياً. اضغط على الصورة لإخفاء/إظهار الأزرار.", 11f, 0xFF9AA7B8.toInt()).apply {
+        windText = Ui.text(this, "", 14f).apply { setPadding(0, dp(8), 0, 0) }
+        panel.addView(windText)
+        panel.addView(SeekBar(this).apply {
+            max = 100
+            progress = (wind * 100).toInt()
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(sb: SeekBar?, p: Int, fromUser: Boolean) {
+                    if (!fromUser) return
+                    wind = p / 100f
+                    updateTexts()
+                    val now = System.currentTimeMillis()
+                    if (now - lastApply > 150) applyFx()
+                }
+
+                override fun onStartTrackingTouch(sb: SeekBar?) {}
+
+                override fun onStopTrackingTouch(sb: SeekBar?) { applyFx() }
+            })
+        })
+        panel.addView(Ui.text(this, "الغزارة وميلان المطر بالخلفية الفعلية يتبعون الطقس والريح الحقيقيين تلقائياً. اضغط ⛈️ مرة ثانية لضربة برق. اضغط على الصورة لإخفاء/إظهار الأزرار.", 11f, 0xFF9AA7B8.toInt()).apply {
             setPadding(0, dp(6), 0, 0)
         })
 
@@ -211,18 +260,26 @@ class PreviewActivity : Activity() {
 
     private fun applyFx() {
         lastApply = System.currentTimeMillis()
-        pv.fx.configure(cond, style, level)
+        pv.fx.configure(cond, style, level, wind, east)
+        pv.fx.setTime(Fx.tintFor(this, todMode))
+        RainSound.update(this, cond, level)
         condChips.forEach { (k, v) -> v.background = Ui.card(this, if (k == cond) on else off, 14) }
         styleChips.forEach { (k, v) -> v.background = Ui.card(this, if (k == style) on else off, 14) }
+        todChips.forEach { (k, v) -> v.background = Ui.card(this, if (k == todMode) on else off, 14) }
         updateTexts()
     }
 
     private fun updateTexts() {
         val real = Core.prefs(this).getString("cond", "clear") ?: "clear"
         status.text = "الجو الآن: " + Core.name(real) + (if (cond != real) "  ·  معاينة: " + Core.name(cond) else "")
-        val hasLevel = cond == "rain" || cond == "storm" || cond == "snow"
-        levelText.text = if (hasLevel) "الغزارة: " + Fx.levelName(level) + "  (" + Math.round(level * 100) + "%)" else "الغزارة: —"
+        val hasLevel = cond == "rain" || cond == "storm" || cond == "snow" || cond == "dust"
+        levelText.text = when {
+            cond == "dust" -> "الغبار: " + Fx.dustName(level) + "  (" + Math.round(level * 100) + "%)"
+            hasLevel -> "الغزارة: " + Fx.levelName(level) + "  (" + Math.round(level * 100) + "%)"
+            else -> "الغزارة: —"
+        }
         levelText.alpha = if (hasLevel) 1f else 0.5f
+        windText.text = "الريح: " + Fx.windName(wind)
     }
 
     private fun loadSource() {
@@ -262,11 +319,13 @@ class PreviewActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        RainSound.update(this, cond, level)
         pv.running = true
         pv.invalidate()
     }
 
     override fun onPause() {
+        RainSound.stop()
         pv.running = false
         super.onPause()
     }

@@ -24,6 +24,8 @@ import java.util.Locale
 class MainActivity : Activity() {
     private lateinit var content: LinearLayout
     private lateinit var bg: PreviewView
+    private var curCond = "clear"
+    private var curLevel = 0.5f
     private var shown: Forecast? = null
     private var gen = 0
 
@@ -62,11 +64,15 @@ class MainActivity : Activity() {
         super.onResume()
         bg.running = true
         bg.invalidate()
+        applySound()
         refresh()
     }
 
+    private fun applySound() = RainSound.update(this, curCond, curLevel)
+
     override fun onPause() {
         bg.running = false
+        RainSound.stop()
         super.onPause()
     }
 
@@ -80,7 +86,7 @@ class MainActivity : Activity() {
         Thread {
             try {
                 val f = Weather.load(this)
-                try { Core.onWeather(this, f.code, f.precip) } catch (e: Throwable) {}
+                try { Core.onWeather(this, f.code, f.precip, f.wind, f.windDir) } catch (e: Throwable) {}
                 runOnUiThread { if (my == gen) render(f, null) }
             } catch (e: Throwable) {
                 runOnUiThread {
@@ -109,10 +115,14 @@ class MainActivity : Activity() {
         if (f != null) {
             bg.skyCode = f.code
             bg.skyDay = f.isDay
-            bg.fx.configure(Core.map(f.code), Fx.style(this), Fx.levelFor(this, f.code, f.precip))
+            curCond = Fx.condFor(this, f.code)
+            curLevel = if (curCond == "dust") Fx.levelOf(this, curCond) else Fx.levelFor(this, f.code, f.precip)
+            bg.fx.configure(curCond, Fx.style(this), curLevel, Fx.wind01Of(f.wind), Fx.eastOf(f.windDir))
         } else {
-            bg.fx.configure("clear", Fx.style(this), Fx.intensity(this))
+            curCond = "clear"
+            bg.fx.configure(curCond, Fx.style(this), Fx.intensity(this), Fx.wind01(this), Fx.windEast(this))
         }
+        applySound()
         header()
         if (f != null) body(f) else message(msg ?: "", retry)
     }
@@ -134,6 +144,14 @@ class MainActivity : Activity() {
             Ui.press(this) { CityPicker.show(this@MainActivity) { cityChanged() } }
         }
         bar.addView(city, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        val snd = iconBtn(if (RainSound.enabled(this)) "🔊" else "🔇") { }
+        snd.setOnClickListener {
+            val on = !RainSound.enabled(this)
+            RainSound.setEnabled(this, on)
+            snd.text = if (on) "🔊" else "🔇"
+            applySound()
+        }
+        bar.addView(snd)
         bar.addView(iconBtn("👁") { startActivity(Intent(this, PreviewActivity::class.java)) })
         bar.addView(iconBtn("⟳") { refresh(); Toast.makeText(this, "جارٍ التحديث...", Toast.LENGTH_SHORT).show() })
         bar.addView(iconBtn("⚙") { startActivity(Intent(this, SettingsActivity::class.java)) })
@@ -177,9 +195,9 @@ class MainActivity : Activity() {
         }
 
     private fun body(f: Forecast) {
-        content.addView(Ui.text(this, Weather.emoji(f.code, f.isDay), 64f).apply { gravity = Gravity.CENTER }, lp(16))
+        content.addView(Ui.text(this, (if (curCond == "dust") "🏜️" else Weather.emoji(f.code, f.isDay)), 64f).apply { gravity = Gravity.CENTER }, lp(16))
         content.addView(Ui.text(this, Ui.temp(this, f.temp), 92f, light = true).apply { gravity = Gravity.CENTER }, lp())
-        content.addView(Ui.text(this, Weather.label(f.code, f.isDay), 22f, bold = true).apply { gravity = Gravity.CENTER }, lp())
+        content.addView(Ui.text(this, (if (curCond == "dust") Fx.dustName(curLevel) else Weather.label(f.code, f.isDay)), 22f, bold = true).apply { gravity = Gravity.CENTER }, lp())
         val today = f.days.firstOrNull()
         if (today != null) {
             content.addView(

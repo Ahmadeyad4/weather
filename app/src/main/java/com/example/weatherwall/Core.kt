@@ -66,10 +66,12 @@ object Core {
     }
 
     /** Called by the main screen after a fresh forecast: keeps the wallpaper in sync. */
-    fun onWeather(c: Context, code: Int, mm: Double = 0.0) {
-        val cond = map(code)
+    fun onWeather(c: Context, code: Int, mm: Double = 0.0, windKmh: Double = Double.NaN, windDir: Double = Double.NaN) {
+        Fx.fetchDust(c)
+        val cond = Fx.condFor(c, code)
         val p = prefs(c)
         Fx.save(c, code, mm)
+        Fx.saveWind(c, windKmh, windDir)
         p.edit().putString("cond", cond).apply()
         if (!isLive(c) && p.getBoolean("auto", false) && cond != p.getString("last", "")) apply(c, cond)
     }
@@ -87,6 +89,7 @@ object Core {
         "snow" -> "ثلج"
         "storm" -> "عاصفة"
         "fog" -> "ضباب"
+        "dust" -> "غبار"
         else -> "صحو"
     }
 
@@ -102,15 +105,19 @@ object Core {
         val p = prefs(c)
         val lat = p.getFloat("lat", DEF_LAT)
         val lon = p.getFloat("lon", DEF_LON)
-        val url = URL("https://api.open-meteo.com/v1/forecast?latitude=$lat&longitude=$lon&current=weather_code,precipitation")
+        val url = URL("https://api.open-meteo.com/v1/forecast?latitude=$lat&longitude=$lon&current=weather_code,precipitation,wind_speed_10m,wind_direction_10m&daily=sunrise,sunset&timezone=auto&forecast_days=1")
         val con = url.openConnection() as HttpURLConnection
         con.connectTimeout = 15000
         con.readTimeout = 15000
         val txt = con.inputStream.bufferedReader().use { it.readText() }
-        val cur = JSONObject(txt).getJSONObject("current")
+        val root = JSONObject(txt)
+        Fx.saveSun(c, root)
+        val cur = root.getJSONObject("current")
         val code = cur.getInt("weather_code")
         Fx.save(c, code, cur.optDouble("precipitation", 0.0))
-        return map(code)
+        Fx.saveWind(c, cur.optDouble("wind_speed_10m", Double.NaN), cur.optDouble("wind_direction_10m", Double.NaN))
+        Fx.fetchDust(c)
+        return Fx.condFor(c, code)
     }
 
     /** Returns the applied condition, or null if the weather could not be fetched. */
@@ -125,7 +132,8 @@ object Core {
         val f = File(c.filesDir, "base.jpg")
         if (!f.exists()) return
         val base = BitmapFactory.decodeFile(f.path) ?: return
-        val out = if (cond == "clear") base else Fx.renderStatic(c, base, cond)
+        val t = Fx.timeTint(c)
+        val out = if (cond == "clear" && t.dark < 0.02f && t.warm < 0.02f) base else Fx.renderStatic(c, base, cond)
         val p = prefs(c)
         val flags = if (p.getBoolean("home", false))
             WallpaperManager.FLAG_LOCK or WallpaperManager.FLAG_SYSTEM
