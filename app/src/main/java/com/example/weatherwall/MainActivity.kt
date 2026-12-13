@@ -340,9 +340,9 @@ class MainActivity : Activity() {
         }
 
     private fun body(f: Forecast) {
-        content.addView(Ui.text(this, (if (curCond == "dust") "🏜️" else Weather.emoji(f.code, f.isDay)), 64f).apply { gravity = Gravity.CENTER }, lp(16))
+        content.addView(Ui.text(this, (if (curCond == "dust") "🏜️" else Weather.emoji(f.code, f.isDay, f.precip)), 64f).apply { gravity = Gravity.CENTER }, lp(16))
         content.addView(Ui.text(this, Ui.temp(this, f.temp), 84f, light = true).apply { gravity = Gravity.CENTER }, lp())
-        content.addView(Ui.text(this, (if (curCond == "dust") Fx.dustName(curLevel) else Weather.label(f.code, f.isDay)), 22f, bold = true).apply { gravity = Gravity.CENTER }, lp())
+        content.addView(Ui.text(this, (if (curCond == "dust") Fx.dustName(curLevel) else Weather.label(f.code, f.isDay, f.precip)), 22f, bold = true).apply { gravity = Gravity.CENTER }, lp())
         val today = f.days.firstOrNull()
         if (today != null) {
             content.addView(

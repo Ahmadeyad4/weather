@@ -59,14 +59,15 @@ object Alerts {
 
     private fun isRain(code: Int) = code in 51..67 || code in 80..82 || code in 95..99
 
-    fun notifyRain(c: Context, hours: Int, level: Float, city: String) {
+    fun notifyRain(c: Context, hours: Int, level: Float, city: String, name: String = "") {
         if (!canNotify(c)) return
         val whenTxt = when (hours) {
             1 -> "خلال ساعة"
             2 -> "خلال ساعتين"
             else -> "خلال $hours ساعات"
         }
-        val text = "متوقع مطر " + Fx.levelName(level) + " " + whenTxt + " في " + city
+        val what = if (name.isNotEmpty()) name else Fx.levelName(level)
+        val text = "متوقع " + what + " " + whenTxt + " في " + city
         val nm = c.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         nm.createNotificationChannel(NotificationChannel(CH, "تنبيه المطر", NotificationManager.IMPORTANCE_DEFAULT))
         val open = PendingIntent.getActivity(
@@ -113,7 +114,7 @@ object Alerts {
                 val key = times.getString(i)
                 if (key == p.getString("alert_key", "")) return false
                 p.edit().putString("alert_key", key).apply()
-                notifyRain(c, i, Fx.levelFor(c, code, amount), Core.city(c))
+                notifyRain(c, i, Fx.levelFor(c, code, amount), Core.city(c), Weather.label(code, true, amount))
                 return true
             }
         }

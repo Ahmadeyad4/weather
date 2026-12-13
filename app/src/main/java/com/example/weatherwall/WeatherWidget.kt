@@ -135,9 +135,9 @@ class WeatherWidgetSmall : BaseWidget() {
             v.setTextViewText(R.id.w_temp, "--")
             v.setTextViewText(R.id.w_desc, "اضغط ↻")
         } else {
-            v.setTextViewText(R.id.w_emoji, Weather.emoji(f.code, f.isDay))
+            v.setTextViewText(R.id.w_emoji, Weather.emoji(f.code, f.isDay, f.precip))
             v.setTextViewText(R.id.w_temp, WU.deg(c, f.temp))
-            v.setTextViewText(R.id.w_desc, Weather.label(f.code, f.isDay))
+            v.setTextViewText(R.id.w_desc, Weather.label(f.code, f.isDay, f.precip))
         }
     }
 }
@@ -152,7 +152,7 @@ class WeatherWidgetWide : BaseWidget() {
             v.setTextViewText(R.id.w_emoji, "🌡️")
             v.setTextViewText(R.id.w_temp, "--")
         } else {
-            v.setTextViewText(R.id.w_emoji, Weather.emoji(f.code, f.isDay))
+            v.setTextViewText(R.id.w_emoji, Weather.emoji(f.code, f.isDay, f.precip))
             v.setTextViewText(R.id.w_temp, WU.deg(c, f.temp))
         }
     }
@@ -186,9 +186,9 @@ class WeatherWidgetDetail : BaseWidget() {
             v.setTextViewText(R.id.w_wind, "💨 --")
             v.setTextViewText(R.id.w_hum, "💧 --")
         } else {
-            v.setTextViewText(R.id.w_emoji, Weather.emoji(f.code, f.isDay))
+            v.setTextViewText(R.id.w_emoji, Weather.emoji(f.code, f.isDay, f.precip))
             v.setTextViewText(R.id.w_temp, WU.deg(c, f.temp))
-            v.setTextViewText(R.id.w_desc, Weather.label(f.code, f.isDay))
+            v.setTextViewText(R.id.w_desc, Weather.label(f.code, f.isDay, f.precip))
             val d = f.days.firstOrNull()
             v.setTextViewText(R.id.w_range, if (d != null) "↑ " + WU.deg(c, d.max) + "  ↓ " + WU.deg(c, d.min) else "")
             v.setTextViewText(R.id.w_wind, "💨 " + WU.wind(c, f.wind))
@@ -220,9 +220,9 @@ class WeatherWidgetForecast : BaseWidget() {
             for (i in dN.indices) { v.setTextViewText(dN[i], ""); v.setTextViewText(dE[i], ""); v.setTextViewText(dV[i], "") }
             return
         }
-        v.setTextViewText(R.id.w_emoji, Weather.emoji(f.code, f.isDay))
+        v.setTextViewText(R.id.w_emoji, Weather.emoji(f.code, f.isDay, f.precip))
         v.setTextViewText(R.id.w_temp, WU.deg(c, f.temp))
-        v.setTextViewText(R.id.w_desc, Weather.label(f.code, f.isDay))
+        v.setTextViewText(R.id.w_desc, Weather.label(f.code, f.isDay, f.precip))
         val d0 = f.days.firstOrNull()
         v.setTextViewText(R.id.w_range, if (d0 != null) "↑ " + WU.deg(c, d0.max) + "  ↓ " + WU.deg(c, d0.min) else "")
         for (i in hT.indices) {

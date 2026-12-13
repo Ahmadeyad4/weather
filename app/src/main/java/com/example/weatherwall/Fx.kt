@@ -70,19 +70,37 @@ object Fx {
         return sqrt(mm / 12.0).coerceIn(0.0, 1.0).toFloat()
     }
 
+    /** Each rain class gets its own band of strength, so drizzle, rain, heavy rain and storm always look different. */
+    private val bands = arrayOf(
+        floatArrayOf(0.08f, 0.22f), // drizzle
+        floatArrayOf(0.30f, 0.62f), // rain
+        floatArrayOf(0.72f, 0.95f), // heavy rain
+        floatArrayOf(0.80f, 1.00f)  // thunderstorm
+    )
+
+    /** Strength for a reading, or -1f when it is not precipitation. Inside its band the measured mm decides. */
+    private fun readingLevel(code: Int, mm: Double): Float {
+        val k = Weather.rainKind(code, mm)
+        if (k > 0) {
+            val b = bands[k - 1]
+            val t = if (mm.isNaN() || mm <= 0.0) 0.5f else mmLevel(mm)
+            return b[0] + (b[1] - b[0]) * t
+        }
+        val cl = codeLevel(code)
+        return if (cl < 0f) -1f else maxOf(cl, mmLevel(mm)).coerceIn(0.08f, 1f)
+    }
+
     /** Called with every fresh weather reading. Only precipitation updates the stored level. */
     fun save(c: Context, code: Int, mm: Double) {
-        val cl = codeLevel(code)
-        if (cl < 0f) return
-        val v = maxOf(cl, mmLevel(mm)).coerceIn(0.08f, 1f)
+        val v = readingLevel(code, mm)
+        if (v < 0f) return
         Core.prefs(c).edit().putFloat("intensity", v).apply()
     }
 
     /** Level for a fresh reading; falls back to the last stored one when the code is not precipitation. */
     fun levelFor(c: Context, code: Int, mm: Double): Float {
-        val cl = codeLevel(code)
-        if (cl < 0f) return intensity(c)
-        return maxOf(cl, mmLevel(mm)).coerceIn(0.08f, 1f)
+        val v = readingLevel(code, mm)
+        return if (v < 0f) intensity(c) else v
     }
 
     /** Wind speed in km/h as 0..1 (50 km/h and more = 1). */
@@ -233,11 +251,9 @@ object Fx {
     }
 
     fun levelName(k: Float) = when {
-        k < 0.2f -> "رذاذ خفيف"
-        k < 0.4f -> "خفيف"
-        k < 0.65f -> "متوسط"
-        k < 0.85f -> "غزير"
-        else -> "غزير جداً"
+        k < 0.26f -> "رذاذ"
+        k < 0.68f -> "مطر"
+        else -> "مطر قوي"
     }
 
     /** Paints one still frame (used for the non-live wallpaper). */

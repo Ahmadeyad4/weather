@@ -294,31 +294,60 @@ object Weather {
         return out
     }
 
-    fun label(code: Int, day: Boolean = true) = when (code) {
-        0 -> if (day) "صحو" else "سماء صافية"
-        1 -> "غائم جزئياً قليلاً"
-        2 -> "غائم جزئياً"
-        3 -> "غائم"
-        45, 48 -> "ضباب"
-        in 51..57 -> "رذاذ"
-        in 61..67 -> "مطر"
-        in 71..77 -> "ثلج"
-        in 80..82 -> "زخات مطر"
-        85, 86 -> "زخات ثلج"
-        in 95..99 -> "عاصفة رعدية"
-        else -> "—"
+    /**
+     * Rain classes: 0 none, 1 drizzle, 2 rain, 3 heavy rain, 4 thunderstorm.
+     * Decided by the WMO code and refined by the measured precipitation [mm] (about mm per hour, NaN if unknown).
+     */
+    fun rainKind(code: Int, mm: Double = Double.NaN): Int {
+        if (code in 95..99) return 4
+        val base = when (code) {
+            51, 53, 55, 56, 57 -> 1
+            61, 63, 66, 80, 81 -> 2
+            65, 67, 82 -> 3
+            else -> return 0
+        }
+        if (mm.isNaN() || mm <= 0.0) return base
+        return when {
+            mm >= 7.6 -> 3
+            mm >= 2.5 -> maxOf(base, 2)
+            mm < 0.3 && (code == 61 || code == 80) -> 1
+            else -> base
+        }
     }
 
-    fun emoji(code: Int, day: Boolean = true) = when (code) {
-        0 -> if (day) "☀️" else "🌙"
-        1, 2 -> if (day) "⛅" else "☁️"
-        3 -> "☁️"
-        45, 48 -> "🌫️"
-        in 51..57 -> "🌦️"
-        in 61..67, in 80..82 -> "🌧️"
-        in 71..77, 85, 86 -> "❄️"
-        in 95..99 -> "⛈️"
-        else -> "🌡️"
+    fun label(code: Int, day: Boolean = true, mm: Double = Double.NaN): String {
+        when (rainKind(code, mm)) {
+            1 -> return if (code == 56 || code == 57) "رذاذ متجمد" else "رذاذ"
+            2 -> return if (code == 66) "مطر متجمد" else if (code in 80..82) "زخات مطر" else "مطر"
+            3 -> return if (code == 67) "مطر متجمد قوي" else if (code in 80..82) "زخات مطر قوية" else "مطر قوي"
+            4 -> return if (code == 96 || code == 99) "عاصفة رعدية مع برد" else "عاصفة رعدية"
+        }
+        return when (code) {
+            0 -> if (day) "صحو" else "سماء صافية"
+            1 -> "غائم جزئياً قليلاً"
+            2 -> "غائم جزئياً"
+            3 -> "غائم"
+            45, 48 -> "ضباب"
+            in 71..77 -> "ثلج"
+            85, 86 -> "زخات ثلج"
+            else -> "—"
+        }
+    }
+
+    fun emoji(code: Int, day: Boolean = true, mm: Double = Double.NaN): String {
+        when (rainKind(code, mm)) {
+            1 -> return "🌦️"
+            2, 3 -> return "🌧️"
+            4 -> return "⛈️"
+        }
+        return when (code) {
+            0 -> if (day) "☀️" else "🌙"
+            1, 2 -> if (day) "⛅" else "☁️"
+            3 -> "☁️"
+            45, 48 -> "🌫️"
+            in 71..77, 85, 86 -> "❄️"
+            else -> "🌡️"
+        }
     }
 
     val presets = listOf(
