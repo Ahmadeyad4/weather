@@ -43,6 +43,7 @@ class MainActivity : Activity() {
         root.addView(cb)
         add(root, "2) تفعيل الخلفية المتحركة (مطر يتساقط)") { enableLive() }
         add(root, "3) تفعيل التحديث التلقائي") { enableAuto() }
+        add(root, "البحث عن تحديث للتطبيق") { updateApp() }
         add(root, "العودة إلى خلفية ثابتة") {
             Core.prefs(this).edit().putBoolean("live", false).apply()
             status.text = "رجعت للخلفية الثابتة. اختر أي خلفية عادية من الإعدادات."
@@ -102,6 +103,27 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         if (checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED) saveLocation()
+    }
+
+    private fun updateApp() {
+        status.text = "جارٍ البحث عن تحديث..."
+        Thread {
+            try {
+                val info = Updater.check(this)
+                if (info == null) {
+                    runOnUiThread { status.text = "أنت على آخر إصدار." }
+                } else {
+                    runOnUiThread { status.text = "جارٍ تنزيل الإصدار ${info.code}..." }
+                    val f = Updater.download(this, info)
+                    runOnUiThread {
+                        status.text = "تم التنزيل. اضغط «تثبيت» في الشاشة الجاية."
+                        Updater.install(this, f)
+                    }
+                }
+            } catch (e: Throwable) {
+                runOnUiThread { status.text = "تعذّر التحديث: " + e.message }
+            }
+        }.start()
     }
 
     private fun enableLive() {

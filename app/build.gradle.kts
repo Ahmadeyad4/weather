@@ -9,8 +9,20 @@ android {
         applicationId = "com.example.weatherwall"
         minSdk = 26
         targetSdk = 34
-        versionCode = 1
-        versionName = "1.0"
+        val vc = (project.findProperty("vc") as String?)?.toInt() ?: 1
+        versionCode = vc
+        versionName = "1.$vc"
+    }
+    signingConfigs {
+        create("main") {
+            storeFile = file("app.keystore")
+            storePassword = "android"
+            keyAlias = "app"
+            keyPassword = "android"
+        }
+    }
+    buildTypes {
+        getByName("debug") { signingConfig = signingConfigs.getByName("main") }
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
