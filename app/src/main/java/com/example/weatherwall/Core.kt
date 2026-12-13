@@ -29,6 +29,21 @@ object Core {
 
     fun city(c: Context): String = prefs(c).getString("city", DEF_CITY) ?: DEF_CITY
 
+    /** ISO alpha-2 code of the chosen country, or "" when not set (e.g. GPS location). */
+    fun countryCode(c: Context): String {
+        val p = prefs(c)
+        return p.getString("cc", null) ?: if (p.contains("city")) "" else "IQ"
+    }
+
+    fun countryName(c: Context): String {
+        val p = prefs(c)
+        return p.getString("country", null) ?: if (p.contains("city")) "" else "العراق"
+    }
+
+    fun setCountry(c: Context, cc: String, name: String) {
+        prefs(c).edit().putString("cc", cc).putString("country", name).apply()
+    }
+
     fun setCity(c: Context, name: String, lat: Double, lon: Double) {
         prefs(c).edit()
             .putString("city", name)

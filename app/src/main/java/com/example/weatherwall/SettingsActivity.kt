@@ -24,6 +24,8 @@ import android.widget.Toast
 
 class SettingsActivity : Activity() {
     private lateinit var box: LinearLayout
+    private lateinit var scroll: ScrollView
+    private var page: String? = null
     private val bgc = 0xFF0E131A.toInt()
     private val cardc = 0xFF1B2330.toInt()
     private val muted = 0xFF9AA7B8.toInt()
@@ -37,8 +39,21 @@ class SettingsActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             setPadding(Ui.dp(this@SettingsActivity, 16), Ui.dp(this@SettingsActivity, 8), Ui.dp(this@SettingsActivity, 16), Ui.dp(this@SettingsActivity, 32))
         }
-        setContentView(ScrollView(this).apply { addView(box) })
-        build()
+        scroll = ScrollView(this).apply { addView(box) }
+        setContentView(scroll)
+        page = savedInstanceState?.getString("page")
+        build(true)
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putString("page", page)
+    }
+
+    /** Back inside a topic goes to the topics list; back on the list closes settings. */
+    @Deprecated("Deprecated in Java")
+    override fun onBackPressed() {
+        if (page != null) { page = null; build(true) } else super.onBackPressed()
     }
 
     private fun p() = Core.prefs(this)
@@ -143,7 +158,7 @@ class SettingsActivity : Activity() {
     }
 
     private fun section(title: String, rows: List<View>) {
-        box.addView(Ui.text(this, title, 14f, muted, bold = true).apply {
+        if (title.isNotEmpty()) box.addView(Ui.text(this, title, 14f, muted, bold = true).apply {
             setPadding(Ui.dp(this@SettingsActivity, 6), 0, 0, Ui.dp(this@SettingsActivity, 8))
         }, lp(22))
         val card = LinearLayout(this).apply {
@@ -155,7 +170,7 @@ class SettingsActivity : Activity() {
                 LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1))
             card.addView(v)
         }
-        box.addView(card, lp())
+        box.addView(card, lp(if (title.isEmpty()) 16 else 0))
     }
 
     private fun chips(): LinearLayout {
@@ -227,8 +242,15 @@ class SettingsActivity : Activity() {
         return rows
     }
 
-    private fun build() {
+    private fun build(reset: Boolean = false) {
+        val y = scroll.scrollY
         box.removeAllViews()
+        val pg = page
+        if (pg == null) buildHome() else buildPage(pg)
+        scroll.post { scroll.scrollTo(0, if (reset) 0 else y) }
+    }
+
+    private fun header(title: String, back: () -> Unit) {
         val bar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -236,95 +258,204 @@ class SettingsActivity : Activity() {
         bar.addView(Ui.text(this, "→", 28f).apply {
             setPadding(0, Ui.dp(this@SettingsActivity, 8), Ui.dp(this@SettingsActivity, 16), Ui.dp(this@SettingsActivity, 8))
             contentDescription = "رجوع"
-            Ui.press(this) { finish() }
+            Ui.press(this) { back() }
         })
-        bar.addView(Ui.text(this, "الإعدادات", 24f, bold = true))
+        bar.addView(Ui.text(this, title, 24f, bold = true))
         box.addView(bar, lp())
+    }
 
-        section("👁  المعاينة", listOf(previewCard()))
+    private fun openPage(id: String) {
+        page = id
+        build(true)
+    }
 
-        section("🖼️  الخلفية", listOf(
-            row("معرض الخلفيات", "اختر من خلفيات جاهزة داخل التطبيق") {
-                startActivityForResult(Intent(this, GalleryActivity::class.java), 2)
-            },
-            row("صورة الخلفية",
-                if (Core.hasBase(this)) "جاهزة — اضغط لاختيار صورة أخرى" else "تلقائي: خلفية جهازك الحالية. اضغط لاختيار صورة أخرى") { pick() },
-            row("استخدام خلفية الجهاز الحالية", "ياخذ الخلفية الموجودة الآن ويضيف عليها المؤثرات") {
-                bg { if (Core.captureCurrent(this)) "تم أخذ خلفية جهازك." else "تعذّر: ارجع لخلفية عادية من إعدادات الجهاز أو اختر صورة." }
-            }
-        ))
+    /** One topic on the main list: icon, title, a live summary of its current state, and an arrow. */
+    private fun topicRow(icon: String, title: String, sub: String, id: String) {
+        val r = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = Ui.card(this@SettingsActivity, cardc)
+            setPadding(Ui.dp(this@SettingsActivity, 14), Ui.dp(this@SettingsActivity, 14), Ui.dp(this@SettingsActivity, 14), Ui.dp(this@SettingsActivity, 14))
+        }
+        r.addView(Ui.text(this, icon, 22f).apply {
+            gravity = Gravity.CENTER
+            background = Ui.card(this@SettingsActivity, 0xFF2C3646.toInt(), 14)
+        }, LinearLayout.LayoutParams(Ui.dp(this, 46), Ui.dp(this, 46)))
+        val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        col.addView(Ui.text(this, title, 17f, bold = true))
+        if (sub.isNotEmpty()) col.addView(Ui.text(this, sub, 13f, muted))
+        r.addView(col, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+            marginStart = Ui.dp(this@SettingsActivity, 14)
+            marginEnd = Ui.dp(this@SettingsActivity, 8)
+        })
+        r.addView(Ui.text(this, "‹", 26f, muted))
+        Ui.press(r) { openPage(id) }
+        box.addView(r, lp(10))
+    }
 
-        val todOn = Fx.todOn(this)
-        section("✨  المؤثرات", styleRows() + listOf(
-            switchRow("تدرّج الوقت", "تغمق بالليل وتتلوّن عند الفجر والغروب", todOn) { v ->
-                Fx.setTodOn(this, v)
-                build()
-            },
-            dimIf(!todOn, sliderRow("قوة التعتيم الليلي", "", Fx.dim(this)) { Fx.setDim(this, it) }),
-            switchRow("الغبار", "يظهر لما يكون الغبار عالي بمدينتك", Fx.dustOn(this)) { v -> Fx.setFlag(this, "dust_on", v) },
-            switchRow("البرق", "وميض وصاعقة بالعاصفة الرعدية", Fx.lightningOn(this)) { v -> Fx.setFlag(this, "lightning", v) },
-            switchRow("توفير البطارية", "نصف الجسيمات و15 إطار بالثانية بالخلفية المتحركة", Fx.saverOn(this)) { v -> Fx.setFlag(this, "saver", v) }
-        ))
+    private fun buildHome() {
+        header("الإعدادات") { finish() }
 
-        val live = Core.isLive(this)
-        section("⚡  التشغيل", listOf(
-            switchRow("خلفية متحركة", "للقفل فقط: اختر «شاشة القفل» عند التعيين", live) { on ->
-                if (on) enableLive() else disableLive()
-                build()
-            },
-            dimIf(live, switchRow("تطبيق على الشاشة الرئيسية أيضاً", "للخلفية الثابتة فقط", p().getBoolean("home", false)) { v ->
-                p().edit().putBoolean("home", v).apply()
-            }),
-            switchRow("تحديث تلقائي حسب الطقس", "كل 15 دقيقة تقريباً", p().getBoolean("auto", false)) { v ->
-                Core.setAuto(this, v)
-                toast(if (v) "تم تفعيل التحديث التلقائي" else "تم إيقاف التحديث التلقائي")
-            },
-            row("تحديث الخلفية الآن", "حسب طقس مدينتك الحالية") { updateNow() }
-        ))
-
-        section("🧪  تجربة الحالات", listOf(chips()))
-
-        val alertOn = Alerts.isOn(this)
-        val quiet = Alerts.quietOn(this)
-        section("🔔  الصوت والتنبيه", listOf(
-            switchRow("صوت المطر", "داخل التطبيق فقط", RainSound.enabled(this)) { v ->
-                RainSound.setEnabled(this, v)
-                build()
-            },
-            dimIf(!RainSound.enabled(this), sliderRow("مستوى الصوت", "للمطر والرعد", RainSound.volume(this)) { RainSound.setVolume(this, it) }),
-            switchRow("تنبيه قبل المطر", "إشعار قبله بساعة أو ساعتين", alertOn) { v ->
-                setAlert(v)
-                build()
-            },
-            dimIf(!alertOn, switchRow("ساعات الهدوء", "بدون إشعارات خلال هذه الفترة", quiet) { v ->
-                p().edit().putBoolean("quiet_on", v).apply()
-                build()
-            }),
-            dimIf(!alertOn || !quiet, row("من الساعة", hourLabel(Alerts.quietFrom(this))) { pickHour("quiet_from", 23) }),
-            dimIf(!alertOn || !quiet, row("إلى الساعة", hourLabel(Alerts.quietTo(this))) { pickHour("quiet_to", 7) }),
-            row("جرّب الإشعار", "يرسل إشعار تجريبي الآن") { testAlert() }
-        ))
-
+        val country = Core.countryName(this)
         val celsius = p().getString("unit", "c") != "f"
         val ms = p().getString("wunit", "kmh") == "ms"
-        section("📍  الموقع والوحدات", listOf(
-            row("المدينة", Core.city(this)) { CityPicker.show(this) { build() } },
-            row("وحدة الحرارة", if (celsius) "مئوية (°C) — اضغط للتغيير" else "فهرنهايت (°F) — اضغط للتغيير") {
-                p().edit().putString("unit", if (celsius) "f" else "c").apply()
-                build()
-            },
-            row("وحدة الريح", if (ms) "متر/ثانية (م/ث) — اضغط للتغيير" else "كم/ساعة (كم/س) — اضغط للتغيير") {
-                p().edit().putString("wunit", if (ms) "kmh" else "ms").apply()
-                build()
-            }
-        ))
-
         val ver = try { packageManager.getPackageInfo(packageName, 0).versionName } catch (e: Exception) { "" }
-        section("ℹ️  حول التطبيق", listOf(
-            row("البحث عن تحديث", "الإصدار الحالي: $ver") { updateApp() },
-            row("إعادة ضبط الإعدادات", "يرجّع الخيارات للافتراضي") { resetSettings() }
-        ))
+        val sound = ArrayList<String>()
+        if (RainSound.enabled(this)) sound.add("صوت المطر")
+        if (Alerts.isOn(this)) sound.add("تنبيه المطر")
+        val run = ArrayList<String>()
+        run.add(if (Core.isLive(this)) "خلفية متحركة" else "خلفية ثابتة")
+        if (p().getBoolean("auto", false)) run.add("تحديث تلقائي")
+
+        box.addView(View(this), lp(6))
+        topicRow("📍", "الموقع", Core.city(this) + (if (country.isNotEmpty()) "، $country" else ""), "location")
+        topicRow("👁", "المعاينة", "شاهد الطقس على خلفيتك وجرّب الحالات", "preview")
+        topicRow("🖼️", "الخلفية", if (Core.hasBase(this)) "صورة جاهزة" else "تلقائي: خلفية الجهاز", "wallpaper")
+        topicRow("✨", "المؤثرات", Fx.styleName(Fx.style(this)), "effects")
+        topicRow("⚡", "التشغيل", run.joinToString(" · "), "run")
+        topicRow("🔔", "الصوت والتنبيه", if (sound.isEmpty()) "مغلق" else sound.joinToString(" · "), "sound")
+        topicRow("📏", "الوحدات", (if (celsius) "°C" else "°F") + " · " + (if (ms) "م/ث" else "كم/س"), "units")
+        topicRow("ℹ️", "حول التطبيق", "الإصدار $ver", "about")
+
         box.addView(Ui.text(this, "بيانات الطقس من Open-Meteo", 12f, muted).apply { gravity = Gravity.CENTER }, lp(24))
+    }
+
+    private fun buildPage(id: String) {
+        when (id) {
+            "location" -> {
+                header("الموقع") { page = null; build(true) }
+                val country = Core.countryName(this)
+                section("", listOf(
+                    row("الدولة", if (country.isNotEmpty()) country else "كل الدول") {
+                        CountryPicker.show(this) { build() }
+                    },
+                    row("المدينة", Core.city(this)) { CityPicker.show(this) { build() } },
+                    row("📍 موقعي الحالي", "يستخدم موقع الجهاز (GPS)") { useGps() }
+                ))
+                box.addView(Ui.text(this, "اختر الدولة وبعدها المدينة، أو اضغط على المدينة مباشرة وابحث بالاسم.", 12f, muted).apply {
+                    setPadding(Ui.dp(this@SettingsActivity, 6), 0, 0, 0)
+                }, lp(10))
+            }
+
+            "preview" -> {
+                header("المعاينة") { page = null; build(true) }
+                section("", listOf(previewCard()))
+                section("🧪  تجربة الحالات", listOf(chips()))
+            }
+
+            "wallpaper" -> {
+                header("الخلفية") { page = null; build(true) }
+                section("", listOf(
+                    row("معرض الخلفيات", "اختر من خلفيات جاهزة داخل التطبيق") {
+                        startActivityForResult(Intent(this, GalleryActivity::class.java), 2)
+                    },
+                    row("صورة الخلفية",
+                        if (Core.hasBase(this)) "جاهزة — اضغط لاختيار صورة أخرى" else "تلقائي: خلفية جهازك الحالية. اضغط لاختيار صورة أخرى") { pick() },
+                    row("استخدام خلفية الجهاز الحالية", "ياخذ الخلفية الموجودة الآن ويضيف عليها المؤثرات") {
+                        bg { if (Core.captureCurrent(this)) "تم أخذ خلفية جهازك." else "تعذّر: ارجع لخلفية عادية من إعدادات الجهاز أو اختر صورة." }
+                    }
+                ))
+            }
+
+            "effects" -> {
+                header("المؤثرات") { page = null; build(true) }
+                val todOn = Fx.todOn(this)
+                section("شكل المطر", styleRows())
+                section("خيارات إضافية", listOf(
+                    switchRow("تدرّج الوقت", "تغمق بالليل وتتلوّن عند الفجر والغروب", todOn) { v ->
+                        Fx.setTodOn(this, v)
+                        build()
+                    },
+                    dimIf(!todOn, sliderRow("قوة التعتيم الليلي", "", Fx.dim(this)) { Fx.setDim(this, it) }),
+                    switchRow("الغبار", "يظهر لما يكون الغبار عالي بمدينتك", Fx.dustOn(this)) { v -> Fx.setFlag(this, "dust_on", v) },
+                    switchRow("البرق", "وميض وصاعقة بالعاصفة الرعدية", Fx.lightningOn(this)) { v -> Fx.setFlag(this, "lightning", v) },
+                    switchRow("توفير البطارية", "نصف الجسيمات و15 إطار بالثانية بالخلفية المتحركة", Fx.saverOn(this)) { v -> Fx.setFlag(this, "saver", v) }
+                ))
+            }
+
+            "run" -> {
+                header("التشغيل") { page = null; build(true) }
+                val live = Core.isLive(this)
+                section("", listOf(
+                    switchRow("خلفية متحركة", "للقفل فقط: اختر «شاشة القفل» عند التعيين", live) { on ->
+                        if (on) enableLive() else disableLive()
+                        build()
+                    },
+                    dimIf(live, switchRow("تطبيق على الشاشة الرئيسية أيضاً", "للخلفية الثابتة فقط", p().getBoolean("home", false)) { v ->
+                        p().edit().putBoolean("home", v).apply()
+                    }),
+                    switchRow("تحديث تلقائي حسب الطقس", "كل 15 دقيقة تقريباً", p().getBoolean("auto", false)) { v ->
+                        Core.setAuto(this, v)
+                        toast(if (v) "تم تفعيل التحديث التلقائي" else "تم إيقاف التحديث التلقائي")
+                    },
+                    row("تحديث الخلفية الآن", "حسب طقس مدينتك الحالية") { updateNow() }
+                ))
+            }
+
+            "sound" -> {
+                header("الصوت والتنبيه") { page = null; build(true) }
+                val alertOn = Alerts.isOn(this)
+                val quiet = Alerts.quietOn(this)
+                section("🔊  الصوت", listOf(
+                    switchRow("صوت المطر", "داخل التطبيق فقط", RainSound.enabled(this)) { v ->
+                        RainSound.setEnabled(this, v)
+                        build()
+                    },
+                    dimIf(!RainSound.enabled(this), sliderRow("مستوى الصوت", "للمطر والرعد", RainSound.volume(this)) { RainSound.setVolume(this, it) })
+                ))
+                section("🔔  التنبيه", listOf(
+                    switchRow("تنبيه قبل المطر", "إشعار قبله بساعة أو ساعتين", alertOn) { v ->
+                        setAlert(v)
+                        build()
+                    },
+                    dimIf(!alertOn, switchRow("ساعات الهدوء", "بدون إشعارات خلال هذه الفترة", quiet) { v ->
+                        p().edit().putBoolean("quiet_on", v).apply()
+                        build()
+                    }),
+                    dimIf(!alertOn || !quiet, row("من الساعة", hourLabel(Alerts.quietFrom(this))) { pickHour("quiet_from", 23) }),
+                    dimIf(!alertOn || !quiet, row("إلى الساعة", hourLabel(Alerts.quietTo(this))) { pickHour("quiet_to", 7) }),
+                    row("جرّب الإشعار", "يرسل إشعار تجريبي الآن") { testAlert() }
+                ))
+            }
+
+            "units" -> {
+                header("الوحدات") { page = null; build(true) }
+                val celsius = p().getString("unit", "c") != "f"
+                val ms = p().getString("wunit", "kmh") == "ms"
+                section("", listOf(
+                    row("وحدة الحرارة", if (celsius) "مئوية (°C) — اضغط للتغيير" else "فهرنهايت (°F) — اضغط للتغيير") {
+                        p().edit().putString("unit", if (celsius) "f" else "c").apply()
+                        build()
+                    },
+                    row("وحدة الريح", if (ms) "متر/ثانية (م/ث) — اضغط للتغيير" else "كم/ساعة (كم/س) — اضغط للتغيير") {
+                        p().edit().putString("wunit", if (ms) "kmh" else "ms").apply()
+                        build()
+                    }
+                ))
+            }
+
+            else -> {
+                header("حول التطبيق") { page = null; build(true) }
+                val ver = try { packageManager.getPackageInfo(packageName, 0).versionName } catch (e: Exception) { "" }
+                section("", listOf(
+                    row("البحث عن تحديث", "الإصدار الحالي: $ver") { updateApp() },
+                    row("إعادة ضبط الإعدادات", "يرجّع الخيارات للافتراضي") { resetSettings() }
+                ))
+                box.addView(Ui.text(this, "بيانات الطقس من Open-Meteo", 12f, muted).apply { gravity = Gravity.CENTER }, lp(24))
+            }
+        }
+    }
+
+    private fun useGps() {
+        val l = Core.lastLocation(this)
+        if (l == null) {
+            requestPermissions(arrayOf(android.Manifest.permission.ACCESS_COARSE_LOCATION), 7)
+            toast("اسمح بالوصول للموقع وتأكد من تفعيل GPS، ثم اضغط مرة ثانية.")
+        } else {
+            Core.setCity(this, "موقعي الحالي", l.latitude, l.longitude)
+            Core.setCountry(this, "", "")
+            build()
+        }
     }
 
     private fun setAlert(on: Boolean) {
