@@ -125,9 +125,15 @@ class RainWallpaperService : WallpaperService() {
             }
         }
 
+        /** On Android 14+ the effects are drawn only when this engine serves the lock screen. */
+        private fun effectsOn(): Boolean =
+            android.os.Build.VERSION.SDK_INT < 34 ||
+                (wallpaperFlags and android.app.WallpaperManager.FLAG_LOCK) != 0
+
         private fun render(cv: Canvas) {
             val b = base
             if (b != null) cv.drawBitmap(b, null, dst, null) else cv.drawColor(Color.rgb(20, 30, 50))
+            if (!effectsOn()) return
             val wf = w.toFloat()
             val hf = h.toFloat()
             when (cond) {

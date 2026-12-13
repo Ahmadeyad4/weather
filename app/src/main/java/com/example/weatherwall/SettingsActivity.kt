@@ -134,8 +134,12 @@ class SettingsActivity : Activity() {
         ))
 
         section("خلفية القفل", listOf(
-            row("صورة الخلفية", if (Core.hasBase(this)) "تم اختيار صورة — اضغط للتغيير" else "اختر صورتك الأصلية") { pick() },
-            switchRow("خلفية متحركة", "مطر وثلج يتساقطان على الصورة (خلفية حية)", Core.isLive(this)) { on ->
+            row("صورة الخلفية",
+                if (Core.hasBase(this)) "جاهزة — اضغط لاختيار صورة أخرى" else "تلقائي: خلفية جهازك الحالية. اضغط لاختيار صورة أخرى") { pick() },
+            row("استخدام خلفية الجهاز الحالية", "ياخذ الخلفية الموجودة الآن ويضيف عليها المؤثرات") {
+                bg { if (Core.captureCurrent(this)) "تم أخذ خلفية جهازك." else "تعذّر: ارجع لخلفية عادية من إعدادات الجهاز أو اختر صورة." }
+            },
+            switchRow("خلفية متحركة", "للقفل فقط: اختر «شاشة القفل» عند التعيين", Core.isLive(this)) { on ->
                 if (on) enableLive() else disableLive()
             },
             switchRow("تطبيق على الشاشة الرئيسية أيضاً", "للخلفية الثابتة فقط", p().getBoolean("home", false)) { v ->
@@ -166,12 +170,12 @@ class SettingsActivity : Activity() {
     }
 
     private fun test(cond: String) = bg {
-        if (!Core.hasBase(this)) "اختر صورة أولاً."
+        if (!Core.ensureBase(this)) "اختر صورة أولاً."
         else { Core.show(this, cond); "تم تطبيق: " + Core.name(cond) }
     }
 
     private fun updateNow() = bg {
-        if (!Core.hasBase(this)) "اختر صورة أولاً."
+        if (!Core.ensureBase(this)) "اختر صورة أولاً."
         else {
             val c = Core.update(this, true)
             if (c == null) "تعذّر جلب الطقس، تأكد من الإنترنت." else "الحالة الآن: " + Core.name(c)
@@ -194,14 +198,36 @@ class SettingsActivity : Activity() {
         }
     }
 
+    private var permAsked = false
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == 5) enableLive()
+    }
+
     private fun enableLive() {
-        if (!Core.hasBase(this)) {
-            toast("اختر صورة الخلفية أولاً.")
-            build()
+        if (Core.hasBase(this)) { startLive(); return }
+        if (android.os.Build.VERSION.SDK_INT < 33 && !permAsked &&
+            checkSelfPermission(android.Manifest.permission.READ_EXTERNAL_STORAGE) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            permAsked = true
+            requestPermissions(arrayOf(android.Manifest.permission.READ_EXTERNAL_STORAGE), 5)
             return
         }
+        Thread {
+            val ok = Core.captureCurrent(this)
+            runOnUiThread {
+                if (ok) startLive()
+                else {
+                    toast("ما قدرت آخذ خلفية جهازك تلقائياً. اختر صورة من «صورة الخلفية» ثم فعّل المتحركة.")
+                    build()
+                }
+            }
+        }.start()
+    }
+
+    private fun startLive() {
         p().edit().putBoolean("live", true).apply()
-        bg { Core.update(this, true); "اضغط «تعيين» في الشاشة الجاية لتفعيل الخلفية المتحركة." }
+        bg { Core.update(this, true); "في الشاشة الجاية اختر «شاشة القفل» فقط ثم اضغط تعيين، حتى تبقى خلفية الشاشة الرئيسية كما هي." }
         try {
             startActivity(
                 Intent(WallpaperManager.ACTION_CHANGE_LIVE_WALLPAPER).putExtra(

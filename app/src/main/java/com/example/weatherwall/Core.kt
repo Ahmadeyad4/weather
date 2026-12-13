@@ -155,6 +155,14 @@ object Core {
             Bitmap.createBitmap(src0, 0, 0, src0.width, src0.height, Matrix().apply { postRotate(deg) }, true)
                 .also { src0.recycle() }
         else src0
+        writeBase(c, src)
+    }
+
+    /** Scales/crops [src] to the screen size, stores it as the base image and recycles it. */
+    private fun writeBase(c: Context, src: Bitmap) {
+        val dm = c.resources.displayMetrics
+        val tw = dm.widthPixels
+        val th = dm.heightPixels
         val sc = maxOf(tw.toFloat() / src.width, th.toFloat() / src.height)
         val m = Matrix()
         m.postScale(sc, sc)
@@ -166,6 +174,46 @@ object Core {
         out.recycle()
         prefs(c).edit().putString("last", "").apply()
     }
+
+    /**
+     * Copies the wallpaper the device is currently using (lock first, then home) as the base image.
+     * Fails when a live wallpaper is active or when the system denies access.
+     */
+    @Suppress("DEPRECATION")
+    fun captureCurrent(c: Context): Boolean {
+        return try {
+            val wm = WallpaperManager.getInstance(c)
+            if (wm.wallpaperInfo != null) return false
+            val tw = c.resources.displayMetrics.widthPixels
+            val th = c.resources.displayMetrics.heightPixels
+            var bmp: Bitmap? = null
+            for (flag in intArrayOf(WallpaperManager.FLAG_LOCK, WallpaperManager.FLAG_SYSTEM)) {
+                val pfd = wm.getWallpaperFile(flag) ?: continue
+                try {
+                    val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                    BitmapFactory.decodeFileDescriptor(pfd.fileDescriptor, null, o)
+                    var s = 1
+                    while (o.outWidth / (s * 2) >= tw && o.outHeight / (s * 2) >= th) s *= 2
+                    val pfd2 = wm.getWallpaperFile(flag) ?: continue
+                    try {
+                        val o2 = BitmapFactory.Options().apply { inSampleSize = s }
+                        bmp = BitmapFactory.decodeFileDescriptor(pfd2.fileDescriptor, null, o2)
+                    } finally { pfd2.close() }
+                } finally { pfd.close() }
+                if (bmp != null) break
+            }
+            if (bmp == null) {
+                val d = wm.drawable
+                if (d is android.graphics.drawable.BitmapDrawable) bmp = d.bitmap.copy(Bitmap.Config.ARGB_8888, false)
+            }
+            if (bmp == null) return false
+            writeBase(c, bmp)
+            true
+        } catch (e: Throwable) { false }
+    }
+
+    /** True when a base image exists, grabbing the device wallpaper automatically if needed. */
+    fun ensureBase(c: Context): Boolean = hasBase(c) || captureCurrent(c)
 
     private fun draw(src: Bitmap, cond: String): Bitmap {
         val b = src.copy(Bitmap.Config.ARGB_8888, true)
