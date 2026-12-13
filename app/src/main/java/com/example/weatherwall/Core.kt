@@ -15,6 +15,14 @@ import kotlin.random.Random
 object Core {
     fun prefs(c: Context) = c.getSharedPreferences("p", Context.MODE_PRIVATE)
 
+    fun isLive(c: Context) = prefs(c).getBoolean("live", false)
+
+    /** Stores the condition for the live wallpaper and, in static mode, paints it as a still image. */
+    fun show(c: Context, cond: String) {
+        prefs(c).edit().putString("cond", cond).apply()
+        if (!isLive(c)) apply(c, cond)
+    }
+
     fun hasBase(c: Context) = File(c.filesDir, "base.jpg").exists()
 
     fun name(cond: String) = when (cond) {
@@ -48,7 +56,8 @@ object Core {
     /** Returns the applied condition, or null if the weather could not be fetched. */
     fun update(c: Context, force: Boolean): String? {
         val cond = try { fetch(c) } catch (e: Exception) { return null }
-        if (force || cond != prefs(c).getString("last", "")) apply(c, cond)
+        prefs(c).edit().putString("cond", cond).apply()
+        if (!isLive(c) && (force || cond != prefs(c).getString("last", ""))) apply(c, cond)
         return cond
     }
 

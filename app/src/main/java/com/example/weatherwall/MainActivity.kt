@@ -2,6 +2,8 @@ package com.example.weatherwall
 
 import android.Manifest
 import android.app.Activity
+import android.app.WallpaperManager
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -39,7 +41,12 @@ class MainActivity : Activity() {
             setOnCheckedChangeListener { _, v -> Core.prefs(this@MainActivity).edit().putBoolean("home", v).apply() }
         }
         root.addView(cb)
-        add(root, "2) تفعيل التحديث التلقائي") { enableAuto() }
+        add(root, "2) تفعيل الخلفية المتحركة (مطر يتساقط)") { enableLive() }
+        add(root, "3) تفعيل التحديث التلقائي") { enableAuto() }
+        add(root, "العودة إلى خلفية ثابتة") {
+            Core.prefs(this).edit().putBoolean("live", false).apply()
+            status.text = "رجعت للخلفية الثابتة. اختر أي خلفية عادية من الإعدادات."
+        }
         add(root, "تحديث الآن حسب الطقس") {
             bg {
                 if (!Core.hasBase(this)) "اختر صورة أولاً."
@@ -75,7 +82,7 @@ class MainActivity : Activity() {
 
     private fun test(cond: String) = bg {
         if (!Core.hasBase(this)) "اختر صورة أولاً."
-        else { Core.apply(this, cond); "تم تطبيق: " + Core.name(cond) }
+        else { Core.show(this, cond); "تم تطبيق: " + Core.name(cond) }
     }
 
     private fun pick() {
@@ -95,6 +102,19 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         if (checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED) saveLocation()
+    }
+
+    private fun enableLive() {
+        if (!Core.hasBase(this)) { status.text = "اختر صورة أولاً."; return }
+        Core.prefs(this).edit().putBoolean("live", true).apply()
+        bg { Core.update(this, true); "جارٍ فتح شاشة تعيين الخلفية، اضغط «تعيين»." }
+        try {
+            startActivity(Intent(WallpaperManager.ACTION_CHANGE_LIVE_WALLPAPER)
+                .putExtra(WallpaperManager.EXTRA_LIVE_WALLPAPER_COMPONENT,
+                    ComponentName(this, RainWallpaperService::class.java)))
+        } catch (e: Exception) {
+            startActivity(Intent(WallpaperManager.ACTION_LIVE_WALLPAPER_CHOOSER))
+        }
     }
 
     private fun enableAuto() {
