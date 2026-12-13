@@ -1,0 +1,176 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<title>تطبيق الطقس – شاشة افتتاحية متغيّرة</title>
+<meta name="claude:search" content="نموذج تطبيق طقس داخل إطار هاتف. الشاشة الافتتاحية تتغير حسب الحالة الجوية: صحو، مطر، ثلج، غائم، عاصفة، ليل، مع عرض شاشة القفل بتأثير المطر والثلج. يمكن اختيار الحالة وإعادة تشغيل الشاشة الافتتاحية. تصميم داكن ملوّن بحركة مطر وشمس وغيوم.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Tajawal:wght@300;500;800&display=swap">
+<style>
+:root{--page:#e9ecf1;--ink:#14202e;--chip:#ffffff;--chipInk:#14202e;--line:#c9d0da;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--page:#0e131a;--ink:#e8edf4;--chip:#1b2330;--chipInk:#e8edf4;--line:#2c3646}}
+:root[data-theme="dark"]{--page:#0e131a;--ink:#e8edf4;--chip:#1b2330;--chipInk:#e8edf4;--line:#2c3646}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+*{box-sizing:border-box;margin:0}
+body{background:var(--page);color:var(--ink);font-family:'Tajawal',system-ui,sans-serif;min-height:100vh;display:flex;flex-direction:column;align-items:center;gap:18px;padding:20px 12px 28px}
+h1{font-size:20px;font-weight:800}
+.picker{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;max-width:420px}
+.picker button,.replay{font:inherit;font-size:15px;border:1px solid var(--line);background:var(--chip);color:var(--chipInk);border-radius:999px;padding:7px 16px;cursor:pointer}
+.picker button[aria-pressed="true"]{background:#2f6fed;color:#fff;border-color:#2f6fed}
+button:focus-visible{outline:3px solid #f5b301;outline-offset:2px}
+.phone{position:relative;width:min(340px,92vw);aspect-ratio:9/18.5;border-radius:44px;border:9px solid #05080c;overflow:hidden;box-shadow:0 20px 50px rgba(0,0,0,.35);background:#000}
+.screen{position:absolute;inset:0;transition:background 1.2s}
+.sky{position:absolute;inset:0;overflow:hidden}
+.splash,.main{position:absolute;inset:0;display:flex;flex-direction:column;color:#fff;transition:opacity .8s,transform .8s}
+.splash{align-items:center;justify-content:center;gap:10px;z-index:3;text-align:center}
+.splash .icon{width:92px;height:92px}
+.splash h2{font-size:30px;font-weight:800}
+.splash p{font-size:16px;opacity:.85}
+.bar{width:120px;height:4px;border-radius:4px;background:rgba(255,255,255,.3);overflow:hidden;margin-top:14px}
+.bar i{display:block;height:100%;width:0;background:#fff}
+.splash.run .bar i{animation:load 2.4s linear forwards}
+@keyframes load{to{width:100%}}
+.splash.hide{opacity:0;transform:scale(1.06);pointer-events:none}
+.main{z-index:2;padding:46px 22px 22px;opacity:0;transform:translateY(12px)}
+.main.show{opacity:1;transform:none}
+.city{font-size:18px;font-weight:500;opacity:.9}
+.temp{font-size:88px;font-weight:300;line-height:1.05;margin-top:6px}
+.cond{font-size:20px;font-weight:500}
+.row{display:flex;gap:10px;margin-top:22px}
+.box{flex:1;background:rgba(255,255,255,.16);border-radius:16px;padding:10px 8px;text-align:center;backdrop-filter:blur(6px)}
+.box b{display:block;font-size:18px;font-weight:800}
+.box span{font-size:13px;opacity:.85}
+.hours{display:flex;gap:8px;margin-top:auto;overflow-x:auto}
+.hours div{flex:0 0 52px;background:rgba(255,255,255,.14);border-radius:14px;padding:8px 0;text-align:center;font-size:13px}
+.hours b{display:block;font-size:16px;margin-top:2px}
+.note{max-width:420px;text-align:center;font-size:14px;opacity:.75;line-height:1.7}
+/* sky layers */
+.sun{position:absolute;top:-40px;left:-40px;width:170px;height:170px;border-radius:50%;background:radial-gradient(circle,#fff6c2 0 35%,#ffd45a 36% 60%,rgba(255,212,90,0) 70%);animation:pulse 4s ease-in-out infinite}
+@keyframes pulse{50%{transform:scale(1.12)}}
+.cloud{position:absolute;width:150px;height:44px;border-radius:44px;background:rgba(255,255,255,.85);animation:drift 26s linear infinite}
+.cloud::before,.cloud::after{content:"";position:absolute;background:inherit;border-radius:50%}
+.cloud::before{width:62px;height:62px;top:-28px;left:20px}
+.cloud::after{width:48px;height:48px;top:-20px;left:72px}
+.dark .cloud{background:rgba(70,80,98,.95)}
+@keyframes drift{from{transform:translateX(-200px)}to{transform:translateX(420px)}}
+.drop{position:absolute;top:-30px;width:2px;height:22px;background:linear-gradient(transparent,rgba(190,220,255,.9));animation:fall linear infinite}
+@keyframes fall{to{transform:translateY(780px)}}
+.flash{position:absolute;inset:0;background:#fff;opacity:0;animation:flash 6s infinite}
+@keyframes flash{0%,90%,94%,100%{opacity:0}91%{opacity:.7}92%{opacity:.1}93%{opacity:.6}}
+.star{position:absolute;width:3px;height:3px;border-radius:50%;background:#fff;animation:tw 3s ease-in-out infinite}
+@keyframes tw{50%{opacity:.2}}
+.moon{position:absolute;top:30px;left:30px;width:70px;height:70px;border-radius:50%;box-shadow:inset -18px -6px 0 0 #f2efe0}
+.lock{position:absolute;inset:0;z-index:4;display:flex;flex-direction:column;align-items:center;color:#fff;padding:56px 20px 26px;opacity:0;pointer-events:none;transition:opacity .6s}
+.phone.islock .lock{opacity:1}
+.phone.islock .splash,.phone.islock .main{opacity:0!important;pointer-events:none}
+.lock .clock{font-size:88px;font-weight:300;line-height:1;direction:ltr}
+.lock .date{font-size:17px;opacity:.92;margin-top:8px}
+.lock .wcard{margin-top:auto;width:100%;background:rgba(255,255,255,.18);backdrop-filter:blur(10px);border-radius:22px;padding:12px 18px;display:flex;justify-content:space-between;align-items:center;gap:10px}
+.lock .wcard svg{width:46px;height:46px}
+.lock .wcard b{display:block;font-size:30px;font-weight:300;line-height:1}
+.lock .wcard span{font-size:15px;opacity:.92}
+.lock .hint{margin-top:14px;font-size:13px;opacity:.8}
+.flake{position:absolute;top:-12px;border-radius:50%;background:#fff;opacity:.9;animation:snow linear infinite}
+@keyframes snow{to{transform:translate(34px,780px)}}
+.btns{display:flex;gap:8px;flex-wrap:wrap;justify-content:center}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}.splash.run .bar i{width:100%}}
+</style>
+</head>
+<body>
+<h1>الطقس</h1>
+<div class="picker" role="group" aria-label="اختر حالة الطقس" id="picker"></div>
+<div class="phone islock" id="phone"><div class="screen" id="screen">
+  <div class="sky" id="sky"></div>
+  <div class="splash run" id="splash">
+    <svg class="icon" id="icon" viewBox="0 0 100 100" aria-hidden="true"></svg>
+    <h2 id="sTitle"></h2><p id="sSub"></p>
+    <div class="bar"><i></i></div>
+  </div>
+  <div class="main" id="main">
+    <div class="city">الحلة</div>
+    <div class="temp" id="temp"></div>
+    <div class="cond" id="cond"></div>
+    <div class="row">
+      <div class="box"><b id="hum"></b><span>الرطوبة</span></div>
+      <div class="box"><b id="wind"></b><span>الرياح</span></div>
+      <div class="box"><b id="rain"></b><span>أمطار</span></div>
+    </div>
+    <div style="height:18px"></div>
+    <div class="hours" id="hours"></div>
+  </div>
+  <div class="lock" id="lock">
+    <div class="clock" id="lclock"></div>
+    <div class="date" id="ldate"></div>
+    <div class="wcard">
+      <div><span id="lcity">الحلة</span><span style="display:block" id="lc"></span></div>
+      <svg id="licon" viewBox="0 0 100 100" aria-hidden="true"></svg>
+      <b id="lt"></b>
+    </div>
+    <div class="hint">اسحب للأعلى للفتح</div>
+  </div>
+</div></div>
+<div class="btns"><button class="replay" id="mode">عرض شاشة التطبيق</button><button class="replay" id="replay">إعادة تشغيل الشاشة الافتتاحية</button></div>
+<p class="note">هذا نموذج تفاعلي: اختر حالة الطقس وشاهد الشاشة الافتتاحية تتبدّل. في تطبيق الهاتف الحقيقي تُقرأ الحالة تلقائياً من خدمة طقس.</p>
+<script>
+var W={
+ clear:{n:"صحو",t:"٣٨°",s:"سماء صافية",bg:"linear-gradient(160deg,#1e8bff,#6fc3ff 55%,#ffd98a)",h:"١٨٪",w:"١٢ كم/س",r:"٠٪",hr:[["٣م","٣٩°"],["٥م","٣٦°"],["٧م","٣١°"],["٩م","٢٧°"],["١١م","٢٥°"]],ic:'<circle cx="50" cy="50" r="18" fill="#ffe27a"/><g stroke="#ffe27a" stroke-width="5" stroke-linecap="round"><path d="M50 12v12M50 76v12M12 50h12M76 50h12M23 23l8 8M69 69l8 8M77 23l-8 8M31 69l-8 8"/></g>'},
+ cloudy:{n:"غائم",t:"٢٩°",s:"غيوم متفرقة",bg:"linear-gradient(160deg,#6d7f96,#a9b8c9)",h:"٤٥٪",w:"١٨ كم/س",r:"١٠٪",hr:[["٣م","٢٩°"],["٥م","٢٨°"],["٧م","٢٦°"],["٩م","٢٤°"],["١١م","٢٣°"]],ic:'<path d="M28 68a14 14 0 0 1 2-28 20 20 0 0 1 38 4 12 12 0 0 1 0 24z" fill="#fff"/>'},
+ rain:{n:"مطر",t:"١٧°",s:"أمطار متوسطة",bg:"linear-gradient(160deg,#1b2a41,#3d5a80)",h:"٨٨٪",w:"٢٤ كم/س",r:"٩٠٪",hr:[["٣م","١٧°"],["٥م","١٦°"],["٧م","١٥°"],["٩م","١٤°"],["١١م","١٣°"]],ic:'<path d="M28 56a14 14 0 0 1 2-28 20 20 0 0 1 38 4 12 12 0 0 1 0 24z" fill="#dce6f2"/><g stroke="#8ec5ff" stroke-width="5" stroke-linecap="round"><path d="M36 68l-4 12M52 68l-4 12M68 68l-4 12"/></g>'},
+ storm:{n:"عاصفة رعدية",t:"٢١°",s:"رعد وأمطار غزيرة",bg:"linear-gradient(160deg,#0f1220,#2b2f4a)",h:"٩٢٪",w:"٤٥ كم/س",r:"٩٥٪",hr:[["٣م","٢١°"],["٥م","١٩°"],["٧م","١٨°"],["٩م","١٧°"],["١١م","١٦°"]],ic:'<path d="M28 52a14 14 0 0 1 2-26 20 20 0 0 1 38 4 12 12 0 0 1 0 22z" fill="#aab4c8"/><path d="M52 54L40 74h10l-4 16 16-24H52z" fill="#ffd84a"/>'},
+ snow:{n:"ثلج",t:"١°",s:"تساقط ثلوج خفيفة",bg:"linear-gradient(160deg,#4f6b8d,#b9c9dc)",h:"٨٠٪",w:"١٥ كم/س",r:"٧٠٪",hr:[["٣م","١°"],["٥م","٠°"],["٧م","-١°"],["٩م","-٢°"],["١١م","-٢°"]],ic:'<g stroke="#fff" stroke-width="5" stroke-linecap="round"><path d="M50 12v76M17 31l66 38M17 69l66-38"/><path d="M42 18l8 8 8-8M42 82l8-8 8 8"/></g>'},
+ night:{n:"ليل صافٍ",t:"٢٦°",s:"سماء مرصّعة بالنجوم",bg:"linear-gradient(160deg,#070b1f,#1d2d5c)",h:"٢٥٪",w:"٨ كم/س",r:"٠٪",hr:[["١٢ص","٢٥°"],["٢ص","٢٤°"],["٤ص","٢٣°"],["٦ص","٢٣°"],["٨ص","٢٦°"]],ic:'<path d="M62 18a32 32 0 1 0 22 52A28 28 0 0 1 62 18z" fill="#f2efe0"/>'}
+};
+var cur="clear",timer;
+var $=function(i){return document.getElementById(i)};
+function build(){
+  var p=$("picker");
+  Object.keys(W).forEach(function(k){
+    var b=document.createElement("button");b.textContent=W[k].n;b.setAttribute("aria-pressed",k===cur);
+    b.onclick=function(){cur=k;play()};b.dataset.k=k;p.appendChild(b);
+  });
+}
+function sky(k){
+  var s=$("sky"),h="";
+  if(k==="clear")h='<div class="sun"></div><div class="cloud" style="top:150px;animation-duration:40s;opacity:.7"></div>';
+  if(k==="cloudy")h='<div class="cloud" style="top:80px"></div><div class="cloud" style="top:210px;animation-duration:34s;animation-delay:-12s"></div><div class="cloud" style="top:340px;animation-duration:44s;animation-delay:-25s"></div>';
+  if(k==="rain"||k==="storm"){
+    h='<div class="dark"><div class="cloud" style="top:60px"></div><div class="cloud" style="top:150px;animation-delay:-14s"></div></div>';
+    var n=k==="storm"?70:45;
+    for(var i=0;i<n;i++)h+='<span class="drop" style="left:'+(Math.random()*100)+'%;animation-duration:'+(0.55+Math.random()*.6)+'s;animation-delay:-'+(Math.random()*1.5)+'s"></span>';
+    if(k==="storm")h+='<div class="flash"></div>';
+  }
+  if(k==="snow"){
+    h='<div class="cloud" style="top:60px;opacity:.8"></div><div class="cloud" style="top:140px;animation-delay:-15s;opacity:.7"></div>';
+    for(var f=0;f<60;f++){var z=3+Math.random()*5;h+='<span class="flake" style="left:'+(Math.random()*100)+'%;width:'+z+'px;height:'+z+'px;animation-duration:'+(5+Math.random()*6)+'s;animation-delay:-'+(Math.random()*10)+'s"></span>';}
+  }
+  if(k==="night"){
+    h='<div class="moon"></div>';
+    for(var j=0;j<40;j++)h+='<span class="star" style="top:'+(Math.random()*85)+'%;left:'+(Math.random()*100)+'%;animation-delay:-'+(Math.random()*3)+'s"></span>';
+  }
+  s.innerHTML=h;
+}
+function play(){
+  clearTimeout(timer);
+  var d=W[cur];
+  document.querySelectorAll("#picker button").forEach(function(b){b.setAttribute("aria-pressed",b.dataset.k===cur)});
+  $("screen").style.background=d.bg;
+  sky(cur);
+  $("icon").innerHTML=d.ic;
+  $("sTitle").textContent=d.n;$("sSub").textContent=d.s;
+  $("temp").textContent=d.t;$("cond").textContent=d.s;
+  $("lt").textContent=d.t;$("lc").textContent=d.n;$("licon").innerHTML=d.ic;
+  $("hum").textContent=d.h;$("wind").textContent=d.w;$("rain").textContent=d.r;
+  $("hours").innerHTML=d.hr.map(function(x){return "<div>"+x[0]+"<b>"+x[1]+"</b></div>"}).join("");
+  var sp=$("splash"),m=$("main");
+  sp.classList.remove("run","hide");m.classList.remove("show");
+  void sp.offsetWidth;sp.classList.add("run");
+  timer=setTimeout(function(){sp.classList.add("hide");m.classList.add("show")},2500);
+}
+$("replay").onclick=play;
+$("mode").onclick=function(){var l=$("phone").classList.toggle("islock");this.textContent=l?"عرض شاشة التطبيق":"عرض شاشة القفل"};
+function tick(){var n=new Date();$("lclock").textContent=n.toLocaleTimeString("ar-IQ",{hour:"2-digit",minute:"2-digit",hour12:false});$("ldate").textContent=n.toLocaleDateString("ar-IQ",{weekday:"long",day:"numeric",month:"long"})}
+tick();setInterval(tick,20000);
+build();play();
+</script>
+</body>
+</html>
