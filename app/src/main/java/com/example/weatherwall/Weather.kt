@@ -1,7 +1,13 @@
 package com.example.weatherwall
 
 import android.content.Context
+import org.json.JSONArray
 import org.json.JSONObject
+import java.time.Instant
+import java.time.LocalDateTime
+import java.time.ZoneOffset
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
@@ -19,8 +25,9 @@ class Place(
 )
 
 object Weather {
-    private fun get(u: String): String {
+    private fun get(u: String, ua: String? = null): String {
         val con = URL(u).openConnection() as HttpURLConnection
+        if (ua != null) con.setRequestProperty("User-Agent", ua)
         con.connectTimeout = 15000
         con.readTimeout = 15000
         return con.inputStream.bufferedReader().use { it.readText() }
@@ -65,22 +72,187 @@ object Weather {
         return try { parse(s) } catch (e: Exception) { null }
     }
 
+    class Source(val id: String, val name: String, val desc: String)
+
+    val sources = listOf(
+        Source("auto", "Open-Meteo (تلقائي)", "يختار تلقائياً أنسب نموذج لمنطقتك"),
+        Source("ecmwf", "ECMWF", "النموذج الأوروبي، عادةً الأدق عالمياً"),
+        Source("gfs", "GFS", "النموذج الأمريكي (NOAA)"),
+        Source("icon", "ICON", "النموذج الألماني (DWD)"),
+        Source("met", "MET Norway", "الأرصاد النرويجية، مصدر مستقل عن Open-Meteo")
+    )
+
+    fun source(c: Context): String = Core.prefs(c).getString("src", "auto") ?: "auto"
+
+    fun sourceLabel(id: String): String = (sources.firstOrNull { it.id == id } ?: sources[0]).name
+
+    /** Name of the source that produced the data on screen (may differ from the chosen one after a fallback). */
+    fun sourceName(c: Context): String {
+        val p = Core.prefs(c)
+        return sourceLabel(p.getString("src_used", null) ?: source(c))
+    }
+
+    private fun fetchOm(model: String, lat: Float, lon: Float): String = get(
+        "https://api.open-meteo.com/v1/forecast?latitude=$lat&longitude=$lon" +
+            "&current=temperature_2m,apparent_temperature,relative_humidity_2m,weather_code,wind_speed_10m,is_day,precipitation,wind_direction_10m" +
+            "&hourly=temperature_2m,weather_code" +
+            "&daily=weather_code,temperature_2m_max,temperature_2m_min,sunrise,sunset" +
+            "&timezone=auto&forecast_days=6" +
+            (when (model) {
+                "ecmwf" -> "&models=ecmwf_ifs025"
+                "gfs" -> "&models=gfs_seamless"
+                "icon" -> "&models=icon_seamless"
+                else -> ""
+            })
+    )
+
+    private fun fetch(id: String, lat: Float, lon: Float): String =
+        if (id == "met") fetchMet(lat, lon) else fetchOm(id, lat, lon)
+
     fun load(c: Context): Forecast {
         val p = Core.prefs(c)
         val lat = p.getFloat("lat", Core.DEF_LAT)
         val lon = p.getFloat("lon", Core.DEF_LON)
-        val txt = get(
-            "https://api.open-meteo.com/v1/forecast?latitude=$lat&longitude=$lon" +
-                "&current=temperature_2m,apparent_temperature,relative_humidity_2m,weather_code,wind_speed_10m,is_day,precipitation,wind_direction_10m" +
-                "&hourly=temperature_2m,weather_code" +
-                "&daily=weather_code,temperature_2m_max,temperature_2m_min,sunrise,sunset" +
-                "&timezone=auto&forecast_days=6"
-        )
-        val f = parse(txt)
+        val want = source(c)
+        var used = want
+        var txt: String
+        var f: Forecast
+        try {
+            txt = fetch(want, lat, lon)
+            f = parse(txt)
+            if (f.temp.isNaN()) throw IllegalStateException("empty data")
+        } catch (e: Exception) {
+            if (want == "auto") throw e
+            used = "auto"
+            txt = fetchOm("auto", lat, lon)
+            f = parse(txt)
+        }
         try { Fx.saveSun(c, JSONObject(txt)) } catch (e: Exception) {}
         if (p.getFloat("lat", Core.DEF_LAT) == lat && p.getFloat("lon", Core.DEF_LON) == lon)
-            p.edit().putString("cache", txt).putLong("cache_time", System.currentTimeMillis()).apply()
+            p.edit().putString("cache", txt).putLong("cache_time", System.currentTimeMillis())
+                .putString("src_used", used).apply()
         return f
+    }
+
+    // ---- MET Norway (api.met.no) converted into the same JSON shape Open-Meteo returns ----
+
+    private class MetPoint(
+        val t: LocalDateTime, val temp: Double, val hum: Double, val ws: Double, val wd: Double,
+        val sym: String, val sym6: String, val pr: Double
+    )
+
+    private fun symbolToCode(s: String): Int {
+        val n = s.substringBefore("_")
+        val heavy = n.startsWith("heavy")
+        val light = n.startsWith("light")
+        return when {
+            n.contains("thunder") -> if (heavy) 99 else 95
+            n.contains("snow") -> when {
+                n.contains("showers") -> if (heavy) 86 else 85
+                heavy -> 75
+                light -> 71
+                else -> 73
+            }
+            n.contains("sleet") -> 66
+            n.contains("rainshowers") -> if (heavy) 82 else if (light) 80 else 81
+            n.contains("rain") -> if (heavy) 65 else if (light) 61 else 63
+            n == "clearsky" -> 0
+            n == "fair" -> 1
+            n == "partlycloudy" -> 2
+            n == "cloudy" -> 3
+            n == "fog" -> 45
+            else -> 3
+        }
+    }
+
+    private fun fetchMet(lat: Float, lon: Float): String {
+        // Open-Meteo is only used here for the city's time zone and sunrise/sunset.
+        val om = JSONObject(get(
+            "https://api.open-meteo.com/v1/forecast?latitude=$lat&longitude=$lon" +
+                "&daily=sunrise,sunset&timezone=auto&forecast_days=6"
+        ))
+        val off = om.optInt("utc_offset_seconds", 0)
+        val zone = ZoneOffset.ofTotalSeconds(off)
+        val od = om.getJSONObject("daily")
+        val dates = od.getJSONArray("time")
+        val sunrise = od.getJSONArray("sunrise")
+        val sunset = od.getJSONArray("sunset")
+
+        val met = JSONObject(get(
+            "https://api.met.no/weatherapi/locationforecast/2.0/compact?lat=" +
+                String.format(Locale.US, "%.4f", lat.toDouble()) + "&lon=" + String.format(Locale.US, "%.4f", lon.toDouble()),
+            "WeatherWall/1.0 (Android weather wallpaper app)"
+        ))
+        val ts = met.getJSONObject("properties").getJSONArray("timeseries")
+        val pts = ArrayList<MetPoint>()
+        for (i in 0 until ts.length()) {
+            val o = ts.getJSONObject(i)
+            val data = o.getJSONObject("data")
+            val det = data.getJSONObject("instant").getJSONObject("details")
+            val n1 = data.optJSONObject("next_1_hours")
+            val n6 = data.optJSONObject("next_6_hours")
+            val s1 = n1?.optJSONObject("summary")?.optString("symbol_code") ?: ""
+            val s6 = n6?.optJSONObject("summary")?.optString("symbol_code") ?: ""
+            pts.add(MetPoint(
+                LocalDateTime.ofInstant(Instant.parse(o.getString("time")), zone),
+                det.optDouble("air_temperature"), det.optDouble("relative_humidity", 0.0),
+                det.optDouble("wind_speed", 0.0), det.optDouble("wind_from_direction", Double.NaN),
+                s1.ifEmpty { s6 }, s6.ifEmpty { s1 },
+                n1?.optJSONObject("details")?.optDouble("precipitation_amount", 0.0) ?: 0.0
+            ))
+        }
+        if (pts.isEmpty()) throw IllegalStateException("no MET data")
+
+        val tf = DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm", Locale.US)
+        val first = pts[0]
+        val today = first.t.toLocalDate().toString()
+        var di = 0
+        for (i in 0 until dates.length()) if (dates.getString(i) == today) di = i
+        fun mins(iso: String) = iso.substring(11, 13).toInt() * 60 + iso.substring(14, 16).toInt()
+        val nowMin = first.t.hour * 60 + first.t.minute
+        val isDay = nowMin >= mins(sunrise.getString(di)) && nowMin < mins(sunset.getString(di))
+
+        // Apparent temperature (Australian BoM formula), since MET gives none.
+        val e = first.hum / 100.0 * 6.105 * Math.exp(17.27 * first.temp / (237.7 + first.temp))
+        val feels = first.temp + 0.33 * e - 0.70 * first.ws - 4.0
+
+        val cur = JSONObject()
+            .put("time", first.t.format(tf))
+            .put("temperature_2m", first.temp)
+            .put("apparent_temperature", feels)
+            .put("relative_humidity_2m", Math.round(first.hum).toInt())
+            .put("weather_code", symbolToCode(first.sym))
+            .put("wind_speed_10m", first.ws * 3.6)
+            .put("is_day", if (isDay) 1 else 0)
+            .put("precipitation", first.pr)
+        if (!first.wd.isNaN()) cur.put("wind_direction_10m", first.wd)
+
+        val hTime = JSONArray(); val hTemp = JSONArray(); val hCode = JSONArray()
+        for (pt in pts) {
+            hTime.put(pt.t.format(tf)); hTemp.put(pt.temp); hCode.put(symbolToCode(pt.sym))
+        }
+
+        val dCode = JSONArray(); val dMax = JSONArray(); val dMin = JSONArray()
+        for (i in 0 until dates.length()) {
+            val d = dates.getString(i)
+            val day = pts.filter { it.t.toLocalDate().toString() == d }
+            if (day.isEmpty()) {
+                dCode.put(JSONObject.NULL); dMax.put(JSONObject.NULL); dMin.put(JSONObject.NULL)
+            } else {
+                val mid = day.minByOrNull { Math.abs(it.t.hour - 12) }!!
+                dCode.put(symbolToCode(mid.sym6))
+                dMax.put(day.maxOf { it.temp }); dMin.put(day.minOf { it.temp })
+            }
+        }
+
+        return JSONObject()
+            .put("utc_offset_seconds", off)
+            .put("current", cur)
+            .put("hourly", JSONObject().put("time", hTime).put("temperature_2m", hTemp).put("weather_code", hCode))
+            .put("daily", JSONObject().put("time", dates).put("weather_code", dCode)
+                .put("temperature_2m_max", dMax).put("temperature_2m_min", dMin)
+                .put("sunrise", sunrise).put("sunset", sunset))
+            .toString()
     }
 
     /** Search cities worldwide, or only inside one country when [cc] (ISO alpha-2) is given. */

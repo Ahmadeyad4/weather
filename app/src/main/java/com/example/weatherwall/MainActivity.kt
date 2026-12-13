@@ -396,7 +396,7 @@ class MainActivity : Activity() {
         val t = Core.prefs(this).getLong("cache_time", 0L)
         if (t > 0) {
             content.addView(
-                Ui.text(this, "آخر تحديث: " + SimpleDateFormat("HH:mm", Locale.US).format(Date(t)) + "  ·  Open-Meteo", 12f)
+                Ui.text(this, "آخر تحديث: " + SimpleDateFormat("HH:mm", Locale.US).format(Date(t)) + "  ·  " + Weather.sourceName(this), 12f)
                     .apply { gravity = Gravity.CENTER; alpha = 0.7f }, lp(18)
             )
         }

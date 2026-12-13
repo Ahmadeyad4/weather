@@ -147,7 +147,7 @@ class SettingsActivity : Activity() {
                 val e = p().edit()
                 listOf(
                     "rain_style", "tod", "dim", "dust_on", "lightning", "saver", "sound", "snd_vol",
-                    "quiet_on", "quiet_from", "quiet_to", "wunit", "unit", "home"
+                    "quiet_on", "quiet_from", "quiet_to", "wunit", "unit", "home", "src", "src_used"
                 ).forEach { e.remove(it) }
                 e.putString("last", "").apply()
                 build()
@@ -309,6 +309,7 @@ class SettingsActivity : Activity() {
 
         box.addView(View(this), lp(6))
         topicRow("📍", "الموقع", Core.city(this) + (if (country.isNotEmpty()) "، $country" else ""), "location")
+        topicRow("🌐", "مصدر الطقس", Weather.sourceLabel(Weather.source(this)), "source")
         topicRow("👁", "المعاينة", "شاهد الطقس على خلفيتك وجرّب الحالات", "preview")
         topicRow("🖼️", "الخلفية", if (Core.hasBase(this)) "صورة جاهزة" else "تلقائي: خلفية الجهاز", "wallpaper")
         topicRow("✨", "المؤثرات", Fx.styleName(Fx.style(this)), "effects")
@@ -317,7 +318,7 @@ class SettingsActivity : Activity() {
         topicRow("📏", "الوحدات", (if (celsius) "°C" else "°F") + " · " + (if (ms) "م/ث" else "كم/س"), "units")
         topicRow("ℹ️", "حول التطبيق", "الإصدار $ver", "about")
 
-        box.addView(Ui.text(this, "بيانات الطقس من Open-Meteo", 12f, muted).apply { gravity = Gravity.CENTER }, lp(24))
+        box.addView(Ui.text(this, "بيانات الطقس من " + Weather.sourceName(this), 12f, muted).apply { gravity = Gravity.CENTER }, lp(24))
     }
 
     private fun buildPage(id: String) {
@@ -418,6 +419,20 @@ class SettingsActivity : Activity() {
                 ))
             }
 
+            "source" -> {
+                header("مصدر الطقس") { page = null; build(true) }
+                val cur = Weather.source(this)
+                section("", Weather.sources.map { src ->
+                    row((if (src.id == cur) "✓  " else "") + src.name, src.desc) {
+                        p().edit().putString("src", src.id).putString("src_used", src.id).remove("cache").apply()
+                        build()
+                    }
+                })
+                box.addView(Ui.text(this, "المصدر يؤثر على الحرارة وحالة الجو. إذا تعذّر المصدر المختار يرجع التطبيق تلقائياً إلى Open-Meteo.", 12f, muted).apply {
+                    setPadding(Ui.dp(this@SettingsActivity, 6), 0, 0, 0)
+                }, lp(10))
+            }
+
             "units" -> {
                 header("الوحدات") { page = null; build(true) }
                 val celsius = p().getString("unit", "c") != "f"
@@ -441,7 +456,7 @@ class SettingsActivity : Activity() {
                     row("البحث عن تحديث", "الإصدار الحالي: $ver") { updateApp() },
                     row("إعادة ضبط الإعدادات", "يرجّع الخيارات للافتراضي") { resetSettings() }
                 ))
-                box.addView(Ui.text(this, "بيانات الطقس من Open-Meteo", 12f, muted).apply { gravity = Gravity.CENTER }, lp(24))
+                box.addView(Ui.text(this, "بيانات الطقس من " + Weather.sourceName(this), 12f, muted).apply { gravity = Gravity.CENTER }, lp(24))
             }
         }
     }
