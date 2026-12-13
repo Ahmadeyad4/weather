@@ -3,6 +3,7 @@ package com.example.weatherwall
 import android.app.Activity
 import android.content.Intent
 import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.graphics.drawable.ColorDrawable
 import android.os.Bundle
 import android.view.Gravity
@@ -54,47 +55,56 @@ class GalleryActivity : Activity() {
         }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = gap })
 
         val items = ArrayList<Item>()
-        Scenes.list.forEach { items.add(Item("s", it.id, it.name)) }
-        Scenes.assetNames(this).forEach { items.add(Item("a", it, it.substringBeforeLast('.'))) }
-
         val views = ArrayList<ImageView>()
-        var i = 0
-        while (i < items.size) {
-            val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-            for (k in 0..1) {
-                val cell = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-                if (i + k < items.size) {
-                    val it = items[i + k]
-                    val iv = ImageView(this).apply {
-                        scaleType = ImageView.ScaleType.CENTER_CROP
-                        background = Ui.card(this@GalleryActivity, 0xFF1B2330.toInt(), 16)
-                        outlineProvider = ViewOutlineProvider.BACKGROUND
-                        clipToOutline = true
-                        contentDescription = it.name
-                        Ui.press(this) { choose(it) }
+
+        fun section(title: String, list: List<Item>) {
+            box.addView(Ui.text(this, title, 18f, bold = true), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+                .apply { topMargin = gap * 2 })
+            var i = 0
+            while (i < list.size) {
+                val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+                for (k in 0..1) {
+                    val cell = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+                    if (i + k < list.size) {
+                        val item = list[i + k]
+                        items.add(item)
+                        val iv = ImageView(this).apply {
+                            scaleType = ImageView.ScaleType.CENTER_CROP
+                            background = Ui.card(this@GalleryActivity, 0xFF1B2330.toInt(), 16)
+                            outlineProvider = ViewOutlineProvider.BACKGROUND
+                            clipToOutline = true
+                            contentDescription = item.name
+                            Ui.press(this) { choose(item) }
+                        }
+                        views.add(iv)
+                        cell.addView(iv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, cellH))
+                        cell.addView(Ui.text(this, item.name, 14f).apply {
+                            gravity = Gravity.CENTER
+                            setPadding(0, Ui.dp(this@GalleryActivity, 6), 0, 0)
+                        })
                     }
-                    views.add(iv)
-                    cell.addView(iv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, cellH))
-                    cell.addView(Ui.text(this, it.name, 14f).apply {
-                        gravity = Gravity.CENTER
-                        setPadding(0, Ui.dp(this@GalleryActivity, 6), 0, 0)
-                    })
+                    val lp = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                    if (k == 0) lp.marginEnd = gap
+                    row.addView(cell, lp)
                 }
-                val lp = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-                if (k == 0) lp.marginEnd = gap
-                row.addView(cell, lp)
+                box.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+                    .apply { topMargin = gap })
+                i += 2
             }
-            box.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-                .apply { topMargin = gap })
-            i += 2
         }
+
+        val still = ArrayList<Item>()
+        Scenes.list.forEach { still.add(Item("s", it.id, it.name)) }
+        Scenes.assetNames(this).forEach { still.add(Item("a", it, it.substringBeforeLast('.'))) }
+        section("🖼️  ثابتة", still)
+        section("🎬  متحركة", listOf(Item("f", "farm", "مزرعة القصة")))
 
         Thread {
             val tw = 260
             val th = (tw * ratio).toInt()
             items.forEachIndexed { idx, it ->
                 val bmp: Bitmap? = try {
-                    if (it.kind == "s") Scenes.render(it.key, tw, th) else Scenes.loadAsset(this, it.key, tw)
+                    when (it.kind) { "s" -> Scenes.render(it.key, tw, th); "f" -> farmThumb(tw, th); else -> Scenes.loadAsset(this, it.key, tw) }
                 } catch (e: Throwable) { null }
                 if (bmp != null) runOnUiThread { views[idx].setImageBitmap(bmp) }
             }
@@ -109,7 +119,26 @@ class GalleryActivity : Activity() {
         }
     }
 
+    private fun farmThumb(w: Int, h: Int): Bitmap {
+        val b = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val f = FarmScene()
+        f.sync(this)
+        val t = Fx.timeTint(this)
+        f.setTint(t.dark, t.warm, t.dawn)
+        f.setWeather("clear", 0.5f, 0.2f)
+        f.tick()
+        f.draw(Canvas(b), w, h)
+        return b
+    }
+
     private fun choose(it: Item) {
+        if (it.kind == "f") {
+            Fx.setFlag(this, "farm_on", true)
+            Toast.makeText(this, "تم اختيار: " + it.name, Toast.LENGTH_LONG).show()
+            setResult(RESULT_OK, Intent().putExtra("farm", true))
+            finish()
+            return
+        }
         Toast.makeText(this, "جارٍ التطبيق...", Toast.LENGTH_SHORT).show()
         Thread {
             try {

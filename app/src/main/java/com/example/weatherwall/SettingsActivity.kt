@@ -347,7 +347,7 @@ class SettingsActivity : Activity() {
             "wallpaper" -> {
                 header("الخلفية") { page = null; build(true) }
                 section("", listOf(
-                    row("معرض الخلفيات", "اختر من خلفيات جاهزة داخل التطبيق") {
+                    row("معرض الخلفيات", "ثابتة ومتحركة (مزرعة القصة)") {
                         startActivityForResult(Intent(this, GalleryActivity::class.java), 2)
                     },
                     row("صورة الخلفية",
@@ -370,7 +370,6 @@ class SettingsActivity : Activity() {
                     dimIf(!todOn, sliderRow("قوة التعتيم الليلي", "", Fx.dim(this)) { Fx.setDim(this, it) }),
                     switchRow("الغبار", "يظهر لما يكون الغبار عالي بمدينتك", Fx.dustOn(this)) { v -> Fx.setFlag(this, "dust_on", v) },
                     switchRow("البرق", "وميض وصاعقة بالعاصفة الرعدية", Fx.lightningOn(this)) { v -> Fx.setFlag(this, "lightning", v) },
-                    switchRow("مزرعة القصة", "خلفية متحركة: بيت بمزرعة وعائلة تتغير حياتهم حسب الفصل والطقس ووقت اليوم", Fx.farmOn(this)) { v -> Fx.setFlag(this, "farm_on", v) },
                     switchRow("توفير البطارية", "نصف الجسيمات و15 إطار بالثانية بالخلفية المتحركة", Fx.saverOn(this)) { v -> Fx.setFlag(this, "saver", v) }
                 ))
             }
@@ -508,7 +507,10 @@ class SettingsActivity : Activity() {
     @Deprecated("Deprecated in Java")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode == 2 && resultCode == RESULT_OK) build()
+        if (requestCode == 2 && resultCode == RESULT_OK) {
+            build()
+            if (data?.getBooleanExtra("farm", false) == true) startLive()
+        }
         val uri = data?.data
         if (requestCode == 1 && resultCode == RESULT_OK && uri != null) {
             Thread {
