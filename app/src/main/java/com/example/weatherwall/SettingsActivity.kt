@@ -144,7 +144,6 @@ class SettingsActivity : Activity() {
     private fun styleRows(): List<View> {
         val cur = Fx.style(this)
         val rows = ArrayList<View>()
-        rows.add(previewCard())
         Fx.styles.forEach { st ->
             rows.add(row((if (st.id == cur) "●  " else "○  ") + st.name, st.desc) {
                 Fx.setStyle(this, st.id)
@@ -172,37 +171,9 @@ class SettingsActivity : Activity() {
         bar.addView(Ui.text(this, "الإعدادات", 24f, bold = true))
         box.addView(bar, lp())
 
-        section("الموقع", listOf(
-            row("المدينة", Core.city(this)) { CityPicker.show(this) { build() } }
-        ))
+        section("👁  المعاينة", listOf(previewCard()))
 
-        val celsius = p().getString("unit", "c") != "f"
-        section("الوحدات", listOf(
-            row("وحدة الحرارة", if (celsius) "مئوية (°C) — اضغط للتغيير" else "فهرنهايت (°F) — اضغط للتغيير") {
-                p().edit().putString("unit", if (celsius) "f" else "c").apply()
-                build()
-            }
-        ))
-
-        section("شكل المطر", styleRows())
-
-        section("الوقت", listOf(
-            switchRow("تدرّج الوقت", "الخلفية تغمق بالليل وتتلوّن عند الفجر والغروب حسب شروق وغروب مدينتك", Fx.todOn(this)) { v ->
-                Fx.setTodOn(this, v)
-            }
-        ))
-
-        section("الصوت والتنبيه", listOf(
-            switchRow("صوت المطر", "داخل التطبيق فقط، ويقوى كل ما زادت الغزارة", RainSound.enabled(this)) { v ->
-                RainSound.setEnabled(this, v)
-            },
-            switchRow("تنبيه قبل المطر", "إشعار قبل ما يبدأ المطر بساعة أو ساعتين (يفحص كل 15 دقيقة تقريباً)", Alerts.isOn(this)) { v ->
-                setAlert(v)
-            },
-            row("جرّب الإشعار", "يرسل إشعار تجريبي الآن") { testAlert() }
-        ))
-
-        section("خلفية القفل", listOf(
+        section("🖼️  الخلفية", listOf(
             row("معرض الخلفيات", "اختر من خلفيات جاهزة داخل التطبيق") {
                 startActivityForResult(Intent(this, GalleryActivity::class.java), 2)
             },
@@ -210,7 +181,16 @@ class SettingsActivity : Activity() {
                 if (Core.hasBase(this)) "جاهزة — اضغط لاختيار صورة أخرى" else "تلقائي: خلفية جهازك الحالية. اضغط لاختيار صورة أخرى") { pick() },
             row("استخدام خلفية الجهاز الحالية", "ياخذ الخلفية الموجودة الآن ويضيف عليها المؤثرات") {
                 bg { if (Core.captureCurrent(this)) "تم أخذ خلفية جهازك." else "تعذّر: ارجع لخلفية عادية من إعدادات الجهاز أو اختر صورة." }
-            },
+            }
+        ))
+
+        section("✨  المؤثرات", styleRows() + listOf(
+            switchRow("تدرّج الوقت", "الخلفية تغمق بالليل وتتلوّن عند الفجر والغروب حسب شروق وغروب مدينتك", Fx.todOn(this)) { v ->
+                Fx.setTodOn(this, v)
+            }
+        ))
+
+        section("⚡  التشغيل", listOf(
             switchRow("خلفية متحركة", "للقفل فقط: اختر «شاشة القفل» عند التعيين", Core.isLive(this)) { on ->
                 if (on) enableLive() else disableLive()
             },
@@ -221,12 +201,32 @@ class SettingsActivity : Activity() {
                 Core.setAuto(this, v)
                 toast(if (v) "تم تفعيل التحديث التلقائي" else "تم إيقاف التحديث التلقائي")
             },
-            row("تحديث الخلفية الآن", "حسب طقس مدينتك الحالية") { updateNow() },
-            chips()
+            row("تحديث الخلفية الآن", "حسب طقس مدينتك الحالية") { updateNow() }
+        ))
+
+        section("🧪  تجربة الحالات", listOf(chips()))
+
+        section("🔔  الصوت والتنبيه", listOf(
+            switchRow("صوت المطر", "داخل التطبيق فقط، ويقوى كل ما زادت الغزارة", RainSound.enabled(this)) { v ->
+                RainSound.setEnabled(this, v)
+            },
+            switchRow("تنبيه قبل المطر", "إشعار قبل ما يبدأ المطر بساعة أو ساعتين (يفحص كل 15 دقيقة تقريباً)", Alerts.isOn(this)) { v ->
+                setAlert(v)
+            },
+            row("جرّب الإشعار", "يرسل إشعار تجريبي الآن") { testAlert() }
+        ))
+
+        val celsius = p().getString("unit", "c") != "f"
+        section("📍  الموقع والوحدات", listOf(
+            row("المدينة", Core.city(this)) { CityPicker.show(this) { build() } },
+            row("وحدة الحرارة", if (celsius) "مئوية (°C) — اضغط للتغيير" else "فهرنهايت (°F) — اضغط للتغيير") {
+                p().edit().putString("unit", if (celsius) "f" else "c").apply()
+                build()
+            }
         ))
 
         val ver = try { packageManager.getPackageInfo(packageName, 0).versionName } catch (e: Exception) { "" }
-        section("التطبيق", listOf(
+        section("ℹ️  حول التطبيق", listOf(
             row("البحث عن تحديث", "الإصدار الحالي: $ver") { updateApp() }
         ))
         box.addView(Ui.text(this, "بيانات الطقس من Open-Meteo", 12f, muted).apply { gravity = Gravity.CENTER }, lp(24))
