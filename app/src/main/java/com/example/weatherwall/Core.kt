@@ -90,7 +90,7 @@ object Core {
         else -> "صحو"
     }
 
-    private fun map(code: Int) = when (code) {
+    fun map(code: Int) = when (code) {
         in 51..67, in 80..82 -> "rain"
         in 71..77, 85, 86 -> "snow"
         in 95..99 -> "storm"

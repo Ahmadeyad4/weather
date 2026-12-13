@@ -27,11 +27,17 @@ class PreviewView(ctx: Context) : View(ctx) {
     private var sourceSet = false
     var running = true
 
-    /** [src] is the user's picture, or null to use a demo scene. */
+    /** When set (>= 0) and there is no picture, the weather gradient of this code is used instead of the demo scene. */
+    var skyCode = -1
+    var skyDay = true
+
+    /** [src] is the user's picture, or null to use a demo scene / sky gradient. */
     fun setSource(src: Bitmap?) {
+        val old = raw
         raw = src
         sourceSet = true
         fit()
+        if (old != null && old !== src) old.recycle()
     }
 
     override fun onSizeChanged(w: Int, h: Int, ow: Int, oh: Int) {
@@ -44,7 +50,15 @@ class PreviewView(ctx: Context) : View(ctx) {
     private fun fit() {
         if (width == 0 || height == 0 || !sourceSet) return
         var src: Bitmap? = raw
-        if (src == null) src = try { Scenes.render("city", width, height) } catch (e: Throwable) { null }
+        if (src == null) src = try {
+            if (skyCode >= 0) {
+                val g = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+                val d = Ui.sky(skyCode, skyDay)
+                d.setBounds(0, 0, width, height)
+                d.draw(Canvas(g))
+                g
+            } else Scenes.render("city", width, height)
+        } catch (e: Throwable) { null }
         if (src == null) return
         try {
             val out = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
@@ -102,6 +116,7 @@ class PreviewActivity : Activity() {
         hideBars()
 
         cond = Core.prefs(this).getString("cond", "clear") ?: "clear"
+        if (cond != "rain" && cond != "storm" && cond != "snow") cond = "rain"
         style = Fx.style(this)
         level = Fx.intensity(this)
 
@@ -173,9 +188,6 @@ class PreviewActivity : Activity() {
         setContentView(root)
         applyFx()
         loadSource()
-        if (cond == "clear") {
-            Toast.makeText(this, "الجو صحو الآن. جرّب «مطر» من الأسفل لتشوفه على خلفيتك.", Toast.LENGTH_LONG).show()
-        }
     }
 
     private fun chipRow(items: List<Pair<String, String>>, store: MutableMap<String, TextView>, pick: (String) -> Unit): LinearLayout {

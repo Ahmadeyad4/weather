@@ -73,6 +73,13 @@ object Fx {
         Core.prefs(c).edit().putFloat("intensity", v).apply()
     }
 
+    /** Level for a fresh reading; falls back to the last stored one when the code is not precipitation. */
+    fun levelFor(c: Context, code: Int, mm: Double): Float {
+        val cl = codeLevel(code)
+        if (cl < 0f) return intensity(c)
+        return maxOf(cl, mmLevel(mm)).coerceIn(0.08f, 1f)
+    }
+
     fun intensity(c: Context): Float = Core.prefs(c).getFloat("intensity", 0.5f)
 
     fun levelName(k: Float) = when {

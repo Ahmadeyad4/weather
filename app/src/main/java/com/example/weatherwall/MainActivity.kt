@@ -7,6 +7,9 @@ import android.os.Bundle
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.ScrollView
@@ -20,6 +23,7 @@ import java.util.Locale
 
 class MainActivity : Activity() {
     private lateinit var content: LinearLayout
+    private lateinit var bg: PreviewView
     private var shown: Forecast? = null
     private var gen = 0
 
@@ -31,17 +35,44 @@ class MainActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             setPadding(Ui.dp(this@MainActivity, 16), Ui.dp(this@MainActivity, 12), Ui.dp(this@MainActivity, 16), Ui.dp(this@MainActivity, 28))
         }
-        setContentView(ScrollView(this).apply {
+        // animated weather behind the content: the user's wallpaper (or the sky gradient) with rain/snow/fog on it
+        bg = PreviewView(this).apply { skyCode = 0; skyDay = true }
+        val root = FrameLayout(this)
+        root.addView(bg, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        root.addView(View(this).apply { setBackgroundColor(Color.argb(55, 0, 0, 0)) },
+            FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        root.addView(ScrollView(this).apply {
             overScrollMode = View.OVER_SCROLL_NEVER
             addView(content)
-        })
+        }, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        setContentView(root)
+        bg.setSource(null)
+        Thread {
+            val bmp: Bitmap? = try {
+                val f = java.io.File(filesDir, "base.jpg")
+                if (f.exists()) BitmapFactory.decodeFile(f.path) else null
+            } catch (e: Throwable) { null }
+            runOnUiThread { if (bmp != null) { if (isFinishing) bmp.recycle() else bg.setSource(bmp) } }
+        }.start()
         val cached = Weather.cached(this)
         if (cached != null) render(cached, null) else render(null, "جارٍ تحميل الطقس...")
     }
 
     override fun onResume() {
         super.onResume()
+        bg.running = true
+        bg.invalidate()
         refresh()
+    }
+
+    override fun onPause() {
+        bg.running = false
+        super.onPause()
+    }
+
+    override fun onDestroy() {
+        bg.release()
+        super.onDestroy()
     }
 
     private fun refresh() {
@@ -75,6 +106,13 @@ class MainActivity : Activity() {
         shown = f
         content.removeAllViews()
         window.setBackgroundDrawable(if (f != null) Ui.sky(f.code, f.isDay) else Ui.sky(0, true))
+        if (f != null) {
+            bg.skyCode = f.code
+            bg.skyDay = f.isDay
+            bg.fx.configure(Core.map(f.code), Fx.style(this), Fx.levelFor(this, f.code, f.precip))
+        } else {
+            bg.fx.configure("clear", Fx.style(this), Fx.intensity(this))
+        }
         header()
         if (f != null) body(f) else message(msg ?: "", retry)
     }
