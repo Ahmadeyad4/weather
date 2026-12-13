@@ -4,8 +4,14 @@ import android.app.WallpaperManager
 import android.content.Context
 import android.graphics.*
 import android.net.Uri
+import androidx.work.Constraints
+import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.NetworkType
+import androidx.work.PeriodicWorkRequestBuilder
+import androidx.work.WorkManager
 import androidx.work.Worker
 import androidx.work.WorkerParameters
+import java.util.concurrent.TimeUnit
 import org.json.JSONObject
 import java.io.File
 import java.net.HttpURLConnection
@@ -16,6 +22,56 @@ object Core {
     fun prefs(c: Context) = c.getSharedPreferences("p", Context.MODE_PRIVATE)
 
     fun isLive(c: Context) = prefs(c).getBoolean("live", false)
+
+    const val DEF_CITY = "الحلة"
+    const val DEF_LAT = 32.4637f
+    const val DEF_LON = 44.4196f
+
+    fun city(c: Context): String = prefs(c).getString("city", DEF_CITY) ?: DEF_CITY
+
+    fun setCity(c: Context, name: String, lat: Double, lon: Double) {
+        prefs(c).edit()
+            .putString("city", name)
+            .putFloat("lat", lat.toFloat())
+            .putFloat("lon", lon.toFloat())
+            .remove("cache")
+            .putString("last", "")
+            .apply()
+    }
+
+    /** Last known device location, or null when there is no permission or no fix. */
+    @android.annotation.SuppressLint("MissingPermission")
+    fun lastLocation(c: Context): android.location.Location? {
+        if (c.checkSelfPermission(android.Manifest.permission.ACCESS_COARSE_LOCATION)
+            != android.content.pm.PackageManager.PERMISSION_GRANTED) return null
+        return try {
+            val lm = c.getSystemService(Context.LOCATION_SERVICE) as android.location.LocationManager
+            lm.getProviders(true)
+                .mapNotNull { runCatching { lm.getLastKnownLocation(it) }.getOrNull() }
+                .maxByOrNull { it.time }
+        } catch (e: Exception) { null }
+    }
+
+    fun setAuto(c: Context, on: Boolean) {
+        prefs(c).edit().putBoolean("auto", on).apply()
+        val wm = WorkManager.getInstance(c)
+        if (on) {
+            val req = PeriodicWorkRequestBuilder<WeatherWorker>(15, TimeUnit.MINUTES)
+                .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+                .build()
+            wm.enqueueUniquePeriodicWork("weather", ExistingPeriodicWorkPolicy.UPDATE, req)
+        } else {
+            wm.cancelUniqueWork("weather")
+        }
+    }
+
+    /** Called by the main screen after a fresh forecast: keeps the wallpaper in sync. */
+    fun onWeather(c: Context, code: Int) {
+        val cond = map(code)
+        val p = prefs(c)
+        p.edit().putString("cond", cond).apply()
+        if (!isLive(c) && p.getBoolean("auto", false) && cond != p.getString("last", "")) apply(c, cond)
+    }
 
     /** Stores the condition for the live wallpaper and, in static mode, paints it as a still image. */
     fun show(c: Context, cond: String) {
@@ -43,8 +99,8 @@ object Core {
 
     private fun fetch(c: Context): String {
         val p = prefs(c)
-        val lat = p.getFloat("lat", 32.48f)
-        val lon = p.getFloat("lon", 44.42f)
+        val lat = p.getFloat("lat", DEF_LAT)
+        val lon = p.getFloat("lon", DEF_LON)
         val url = URL("https://api.open-meteo.com/v1/forecast?latitude=$lat&longitude=$lon&current=weather_code")
         val con = url.openConnection() as HttpURLConnection
         con.connectTimeout = 15000

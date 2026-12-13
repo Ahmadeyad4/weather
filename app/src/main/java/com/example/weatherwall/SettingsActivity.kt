@@ -1,0 +1,245 @@
+package com.example.weatherwall
+
+import android.app.Activity
+import android.app.WallpaperManager
+import android.content.ComponentName
+import android.content.Intent
+import android.graphics.Color
+import android.graphics.drawable.ColorDrawable
+import android.os.Bundle
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.Switch
+import android.widget.TextView
+import android.widget.Toast
+
+class SettingsActivity : Activity() {
+    private lateinit var box: LinearLayout
+    private val bgc = 0xFF0E131A.toInt()
+    private val cardc = 0xFF1B2330.toInt()
+    private val muted = 0xFF9AA7B8.toInt()
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        window.decorView.layoutDirection = View.LAYOUT_DIRECTION_RTL
+        window.setBackgroundDrawable(ColorDrawable(bgc))
+        window.statusBarColor = bgc
+        box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(Ui.dp(this@SettingsActivity, 16), Ui.dp(this@SettingsActivity, 8), Ui.dp(this@SettingsActivity, 16), Ui.dp(this@SettingsActivity, 32))
+        }
+        setContentView(ScrollView(this).apply { addView(box) })
+        build()
+    }
+
+    private fun p() = Core.prefs(this)
+
+    private fun lp(top: Int = 0) = LinearLayout.LayoutParams(
+        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+    ).apply { topMargin = Ui.dp(this@SettingsActivity, top) }
+
+    private fun row(title: String, sub: String, click: (() -> Unit)?): LinearLayout {
+        val r = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(Ui.dp(this@SettingsActivity, 16), Ui.dp(this@SettingsActivity, 14), Ui.dp(this@SettingsActivity, 16), Ui.dp(this@SettingsActivity, 14))
+        }
+        r.addView(Ui.text(this, title, 17f))
+        if (sub.isNotEmpty()) r.addView(Ui.text(this, sub, 13f, muted))
+        if (click != null) Ui.press(r, click)
+        return r
+    }
+
+    private fun switchRow(title: String, sub: String, checked: Boolean, change: (Boolean) -> Unit): LinearLayout {
+        val r = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(Ui.dp(this@SettingsActivity, 16), Ui.dp(this@SettingsActivity, 12), Ui.dp(this@SettingsActivity, 16), Ui.dp(this@SettingsActivity, 12))
+        }
+        val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        col.addView(Ui.text(this, title, 17f))
+        if (sub.isNotEmpty()) col.addView(Ui.text(this, sub, 13f, muted))
+        r.addView(col, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        val sw = Switch(this)
+        sw.isChecked = checked
+        sw.setOnCheckedChangeListener { _, v -> change(v) }
+        r.addView(sw)
+        return r
+    }
+
+    private fun section(title: String, rows: List<View>) {
+        box.addView(Ui.text(this, title, 14f, muted, bold = true).apply {
+            setPadding(Ui.dp(this@SettingsActivity, 6), 0, 0, Ui.dp(this@SettingsActivity, 8))
+        }, lp(22))
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = Ui.card(this@SettingsActivity, cardc)
+        }
+        rows.forEachIndexed { i, v ->
+            if (i > 0) card.addView(View(this).apply { setBackgroundColor(0xFF2C3646.toInt()) },
+                LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1))
+            card.addView(v)
+        }
+        box.addView(card, lp())
+    }
+
+    private fun chips(): LinearLayout {
+        val wrap = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(Ui.dp(this@SettingsActivity, 16), Ui.dp(this@SettingsActivity, 14), Ui.dp(this@SettingsActivity, 16), Ui.dp(this@SettingsActivity, 14))
+        }
+        wrap.addView(Ui.text(this, "تجربة شكل الخلفية", 17f))
+        wrap.addView(Ui.text(this, "تطبّق الحالة فوراً لمعاينتها", 13f, muted))
+        val line = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        listOf("rain" to "🌧️ مطر", "snow" to "❄️ ثلج", "storm" to "⛈️ عاصفة", "fog" to "🌫️ ضباب", "clear" to "☀️ صحو").forEach { (k, n) ->
+            line.addView(Ui.text(this, n, 13f).apply {
+                gravity = Gravity.CENTER
+                background = Ui.card(this@SettingsActivity, 0xFF2C3646.toInt(), 14)
+                setPadding(Ui.dp(this@SettingsActivity, 4), Ui.dp(this@SettingsActivity, 10), Ui.dp(this@SettingsActivity, 4), Ui.dp(this@SettingsActivity, 10))
+                Ui.press(this) { test(k) }
+            }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                marginEnd = Ui.dp(this@SettingsActivity, 6)
+            })
+        }
+        wrap.addView(line, lp(12))
+        return wrap
+    }
+
+    private fun build() {
+        box.removeAllViews()
+        val bar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        bar.addView(Ui.text(this, "→", 28f).apply {
+            setPadding(0, Ui.dp(this@SettingsActivity, 8), Ui.dp(this@SettingsActivity, 16), Ui.dp(this@SettingsActivity, 8))
+            contentDescription = "رجوع"
+            Ui.press(this) { finish() }
+        })
+        bar.addView(Ui.text(this, "الإعدادات", 24f, bold = true))
+        box.addView(bar, lp())
+
+        section("الموقع", listOf(
+            row("المدينة", Core.city(this)) { CityPicker.show(this) { build() } }
+        ))
+
+        val celsius = p().getString("unit", "c") != "f"
+        section("الوحدات", listOf(
+            row("وحدة الحرارة", if (celsius) "مئوية (°C) — اضغط للتغيير" else "فهرنهايت (°F) — اضغط للتغيير") {
+                p().edit().putString("unit", if (celsius) "f" else "c").apply()
+                build()
+            }
+        ))
+
+        section("خلفية القفل", listOf(
+            row("صورة الخلفية", if (Core.hasBase(this)) "تم اختيار صورة — اضغط للتغيير" else "اختر صورتك الأصلية") { pick() },
+            switchRow("خلفية متحركة", "مطر وثلج يتساقطان على الصورة (خلفية حية)", Core.isLive(this)) { on ->
+                if (on) enableLive() else disableLive()
+            },
+            switchRow("تطبيق على الشاشة الرئيسية أيضاً", "للخلفية الثابتة فقط", p().getBoolean("home", false)) { v ->
+                p().edit().putBoolean("home", v).apply()
+            },
+            switchRow("تحديث تلقائي حسب الطقس", "كل 15 دقيقة تقريباً", p().getBoolean("auto", false)) { v ->
+                Core.setAuto(this, v)
+                toast(if (v) "تم تفعيل التحديث التلقائي" else "تم إيقاف التحديث التلقائي")
+            },
+            row("تحديث الخلفية الآن", "حسب طقس مدينتك الحالية") { updateNow() },
+            chips()
+        ))
+
+        val ver = try { packageManager.getPackageInfo(packageName, 0).versionName } catch (e: Exception) { "" }
+        section("التطبيق", listOf(
+            row("البحث عن تحديث", "الإصدار الحالي: $ver") { updateApp() }
+        ))
+        box.addView(Ui.text(this, "بيانات الطقس من Open-Meteo", 12f, muted).apply { gravity = Gravity.CENTER }, lp(24))
+    }
+
+    private fun toast(s: String) = Toast.makeText(this, s, Toast.LENGTH_LONG).show()
+
+    private fun bg(work: () -> String) {
+        Thread {
+            val m = try { work() } catch (e: Throwable) { "تعذّر: " + e.message }
+            runOnUiThread { toast(m) }
+        }.start()
+    }
+
+    private fun test(cond: String) = bg {
+        if (!Core.hasBase(this)) "اختر صورة أولاً."
+        else { Core.show(this, cond); "تم تطبيق: " + Core.name(cond) }
+    }
+
+    private fun updateNow() = bg {
+        if (!Core.hasBase(this)) "اختر صورة أولاً."
+        else {
+            val c = Core.update(this, true)
+            if (c == null) "تعذّر جلب الطقس، تأكد من الإنترنت." else "الحالة الآن: " + Core.name(c)
+        }
+    }
+
+    private fun pick() {
+        startActivityForResult(Intent(Intent.ACTION_GET_CONTENT).apply { type = "image/*" }, 1)
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        val uri = data?.data
+        if (requestCode == 1 && resultCode == RESULT_OK && uri != null) {
+            Thread {
+                val m = try { Core.saveBase(this, uri); "تم حفظ الصورة." } catch (e: Throwable) { "تعذّر حفظ الصورة: " + e.message }
+                runOnUiThread { toast(m); build() }
+            }.start()
+        }
+    }
+
+    private fun enableLive() {
+        if (!Core.hasBase(this)) {
+            toast("اختر صورة الخلفية أولاً.")
+            build()
+            return
+        }
+        p().edit().putBoolean("live", true).apply()
+        bg { Core.update(this, true); "اضغط «تعيين» في الشاشة الجاية لتفعيل الخلفية المتحركة." }
+        try {
+            startActivity(
+                Intent(WallpaperManager.ACTION_CHANGE_LIVE_WALLPAPER).putExtra(
+                    WallpaperManager.EXTRA_LIVE_WALLPAPER_COMPONENT,
+                    ComponentName(this, RainWallpaperService::class.java)
+                )
+            )
+        } catch (e: Exception) {
+            startActivity(Intent(WallpaperManager.ACTION_LIVE_WALLPAPER_CHOOSER))
+        }
+    }
+
+    private fun disableLive() {
+        p().edit().putBoolean("live", false).apply()
+        bg {
+            if (Core.hasBase(this)) Core.apply(this, p().getString("cond", "clear") ?: "clear")
+            "رجعت للخلفية الثابتة."
+        }
+    }
+
+    private fun updateApp() {
+        toast("جارٍ البحث عن تحديث...")
+        Thread {
+            try {
+                val info = Updater.check(this)
+                if (info == null) {
+                    runOnUiThread { toast("أنت على آخر إصدار.") }
+                } else {
+                    runOnUiThread { toast("جارٍ تنزيل الإصدار ${info.code}...") }
+                    val f = Updater.download(this, info)
+                    runOnUiThread {
+                        toast("تم التنزيل. اضغط «تثبيت» في الشاشة الجاية.")
+                        Updater.install(this, f)
+                    }
+                }
+            } catch (e: Throwable) {
+                runOnUiThread { toast("تعذّر التحديث: " + e.message) }
+            }
+        }.start()
+    }
+}
