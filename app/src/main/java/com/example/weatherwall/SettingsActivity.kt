@@ -146,7 +146,7 @@ class SettingsActivity : Activity() {
             .setPositiveButton("إعادة ضبط") { _, _ ->
                 val e = p().edit()
                 listOf(
-                    "rain_style", "tod", "dim", "dust_on", "lightning", "saver", "sound", "snd_vol",
+                    "rain_style", "tod", "dim", "dust_on", "lightning", "saver", "farm_on", "sound", "snd_vol",
                     "quiet_on", "quiet_from", "quiet_to", "wunit", "unit", "home", "src", "src_used"
                 ).forEach { e.remove(it) }
                 e.putString("last", "").apply()
@@ -370,6 +370,7 @@ class SettingsActivity : Activity() {
                     dimIf(!todOn, sliderRow("قوة التعتيم الليلي", "", Fx.dim(this)) { Fx.setDim(this, it) }),
                     switchRow("الغبار", "يظهر لما يكون الغبار عالي بمدينتك", Fx.dustOn(this)) { v -> Fx.setFlag(this, "dust_on", v) },
                     switchRow("البرق", "وميض وصاعقة بالعاصفة الرعدية", Fx.lightningOn(this)) { v -> Fx.setFlag(this, "lightning", v) },
+                    switchRow("مزرعة القصة", "خلفية متحركة: بيت بمزرعة وعائلة تتغير حياتهم حسب الفصل والطقس ووقت اليوم", Fx.farmOn(this)) { v -> Fx.setFlag(this, "farm_on", v) },
                     switchRow("توفير البطارية", "نصف الجسيمات و15 إطار بالثانية بالخلفية المتحركة", Fx.saverOn(this)) { v -> Fx.setFlag(this, "saver", v) }
                 ))
             }

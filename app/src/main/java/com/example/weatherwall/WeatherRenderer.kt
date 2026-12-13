@@ -59,6 +59,14 @@ class WeatherRenderer(private val dens: Float) {
     /** Lightning strikes by themselves in a storm (the preview button can still force one). */
     var lightning = true
 
+    /** When set, the farm story is drawn instead of the base picture (the weather is still drawn over it). */
+    var farm: FarmScene? = null
+        set(v) {
+            field = v
+            v?.setTint(tDark, tWarm, tDawn)
+            v?.setWeather(cond, k, wind)
+        }
+
     /** Battery saver: half the particles. */
     var lite = false
         set(v) {
@@ -171,6 +179,7 @@ class WeatherRenderer(private val dens: Float) {
 
     /** Light of the moment: darker at night, a warm glow around sunrise (pink) and sunset (orange). */
     fun setTime(t: Fx.Tint) {
+        farm?.setTint(t.dark, t.warm, t.dawn)
         val same = abs(t.dark - tDark) < 0.01f && abs(t.warm - tWarm) < 0.01f && t.dawn == tDawn
         if (same) return
         tDark = t.dark
@@ -195,10 +204,11 @@ class WeatherRenderer(private val dens: Float) {
     /** [wind01]: wind strength 0..1. [east]: -1..1, positive when the wind blows toward the right of the screen. */
     fun configure(cond: String, style: String, level: Float, wind01: Float = 0.2f, east: Float = 0f) {
         this.cond = cond
-        this.style = style
+        this.style = if (farm != null && style == "glass") "streaks" else style
         this.k = level.coerceIn(0.05f, 1f)
         this.wind = wind01.coerceIn(0f, 1f)
         this.east = east.coerceIn(-1f, 1f)
+        farm?.setWeather(cond, this.k, this.wind)
         reset()
     }
 
@@ -342,6 +352,7 @@ class WeatherRenderer(private val dens: Float) {
     // ---------------------------------------------------------------- simulation
 
     fun step() {
+        farm?.tick()
         when (cond) {
             "rain", "storm" -> {
                 if (glassOn) glassStep()
@@ -517,22 +528,24 @@ class WeatherRenderer(private val dens: Float) {
         val b = base
         val wf = w.toFloat()
         val hf = h.toFloat()
-        if (glassOn) ensureFrost()
-        val fr = if (glassOn) frost else null
+        val fm = farm
+        if (glassOn && fm == null) ensureFrost()
+        val fr = if (glassOn && fm == null) frost else null
         when {
+            fm != null -> fm.draw(cv, w, h)
             fr != null -> cv.drawBitmap(fr, 0f, 0f, null)
             b != null -> cv.drawBitmap(b, null, dst, null)
             else -> cv.drawColor(Color.rgb(20, 30, 50))
         }
         when (cond) {
             "rain", "storm" -> {
-                if (glassOn && (b == null || fr == null)) return
+                if (glassOn && fm == null && (b == null || fr == null)) return
                 paint.style = Paint.Style.FILL
                 if (gloomA > 0) {
                     paint.color = Color.argb(gloomA, 10, 20, 40)
                     cv.drawRect(0f, 0f, wf, hf, paint)
                 }
-                if (glassOn && b != null) glassPaint(cv, b)
+                if (glassOn && fm == null && b != null) glassPaint(cv, b)
                 if (streaksOn) streakPaint(cv)
                 if (ripplesOn) ripplePaint(cv)
                 if (streaksOn) cv.drawRect(0f, hf * 0.6f, wf, hf, mist)

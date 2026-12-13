@@ -30,6 +30,8 @@ class RainWallpaperService : WallpaperService() {
         private var east = 0f
         private var lastCheck = 0L
         private val fx = WeatherRenderer(resources.displayMetrics.density)
+        private val farmScene = FarmScene()
+        private var farmOn = false
 
         private val frame = object : Runnable {
             override fun run() {
@@ -85,9 +87,13 @@ class RainWallpaperService : WallpaperService() {
             fx.setTime(Fx.timeTint(ctx))
             fx.lightning = Fx.lightningOn(ctx)
             fx.lite = Fx.saverOn(ctx)
+            val fo = Fx.farmOn(ctx)
+            if (fo) farmScene.sync(ctx)
+            if (fo != farmOn || force) fx.farm = if (fo) farmScene else null
             val wd = Fx.wind01(ctx)
             val ea = Fx.windEast(ctx)
-            if (force || c != cond || s != style || abs(k - level) > 0.04f || abs(wd - wind) > 0.06f || (ea > 0.15f) != (east > 0.15f)) {
+            if (force || fo != farmOn || c != cond || s != style || abs(k - level) > 0.04f || abs(wd - wind) > 0.06f || (ea > 0.15f) != (east > 0.15f)) {
+                farmOn = fo
                 cond = c
                 style = s
                 level = k

@@ -136,6 +136,8 @@ object Fx {
     fun dustOn(c: Context) = flag(c, "dust_on", true)
     fun lightningOn(c: Context) = flag(c, "lightning", true)
     /** Battery saver: half the particles and 15 frames per second in the live wallpaper. */
+    fun farmOn(c: Context) = flag(c, "farm_on", false)
+
     fun saverOn(c: Context) = flag(c, "saver", false)
 
     /** Strength of the night darkening, 0..1 (0.5 = default). */
