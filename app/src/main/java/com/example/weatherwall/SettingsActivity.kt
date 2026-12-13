@@ -330,7 +330,7 @@ class SettingsActivity : Activity() {
                         CountryPicker.show(this) { build() }
                     },
                     row("المدينة", Core.city(this)) { CityPicker.show(this) { build() } },
-                    row("📍 موقعي الحالي", "يستخدم موقع الجهاز (GPS)") { useGps() }
+                    row("📍 موقعي الحالي", "يحدد مكانك بدقة عبر GPS ويحدّث الطقس") { useGps() }
                 ))
                 box.addView(Ui.text(this, "اختر الدولة وبعدها المدينة، أو اضغط على المدينة مباشرة وابحث بالاسم.", 12f, muted).apply {
                     setPadding(Ui.dp(this@SettingsActivity, 6), 0, 0, 0)
@@ -446,17 +446,7 @@ class SettingsActivity : Activity() {
         }
     }
 
-    private fun useGps() {
-        val l = Core.lastLocation(this)
-        if (l == null) {
-            requestPermissions(arrayOf(android.Manifest.permission.ACCESS_COARSE_LOCATION), 7)
-            toast("اسمح بالوصول للموقع وتأكد من تفعيل GPS، ثم اضغط مرة ثانية.")
-        } else {
-            Core.setCity(this, "موقعي الحالي", l.latitude, l.longitude)
-            Core.setCountry(this, "", "")
-            build()
-        }
-    }
+    private fun useGps() = Core.useMyLocation(this) { build() }
 
     private fun setAlert(on: Boolean) {
         if (on && !Alerts.canNotify(this)) requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 6)
@@ -517,6 +507,7 @@ class SettingsActivity : Activity() {
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (requestCode == 5) enableLive()
+        if (requestCode == 7 && grantResults.any { it == android.content.pm.PackageManager.PERMISSION_GRANTED }) useGps()
         if (requestCode == 6 && grantResults.firstOrNull() != android.content.pm.PackageManager.PERMISSION_GRANTED) {
             Alerts.setOn(this, false)
             toast("بدون إذن الإشعارات ما يوصلك التنبيه.")

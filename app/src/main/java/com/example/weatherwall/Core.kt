@@ -57,14 +57,126 @@ object Core {
     /** Last known device location, or null when there is no permission or no fix. */
     @android.annotation.SuppressLint("MissingPermission")
     fun lastLocation(c: Context): android.location.Location? {
-        if (c.checkSelfPermission(android.Manifest.permission.ACCESS_COARSE_LOCATION)
-            != android.content.pm.PackageManager.PERMISSION_GRANTED) return null
+        if (!hasLocationPermission(c)) return null
         return try {
             val lm = c.getSystemService(Context.LOCATION_SERVICE) as android.location.LocationManager
             lm.getProviders(true)
                 .mapNotNull { runCatching { lm.getLastKnownLocation(it) }.getOrNull() }
                 .maxByOrNull { it.time }
         } catch (e: Exception) { null }
+    }
+
+    private const val FINE = android.Manifest.permission.ACCESS_FINE_LOCATION
+    private const val COARSE = android.Manifest.permission.ACCESS_COARSE_LOCATION
+
+    fun hasLocationPermission(c: Context) =
+        c.checkSelfPermission(FINE) == android.content.pm.PackageManager.PERMISSION_GRANTED ||
+            c.checkSelfPermission(COARSE) == android.content.pm.PackageManager.PERMISSION_GRANTED
+
+    /** One fresh fix from [provider]; calls [cb] on the main thread with null on timeout/failure. */
+    @android.annotation.SuppressLint("MissingPermission")
+    private fun singleFix(c: Context, lm: android.location.LocationManager, provider: String, ms: Long,
+                          cb: (android.location.Location?) -> Unit) {
+        val h = android.os.Handler(android.os.Looper.getMainLooper())
+        var done = false
+        var timer: Runnable? = null
+        fun fin(l: android.location.Location?) {
+            if (done) return
+            done = true
+            timer?.let { h.removeCallbacks(it) }
+            cb(l)
+        }
+        val r = Runnable { fin(null) }
+        timer = r
+        h.postDelayed(r, ms)
+        try {
+            if (android.os.Build.VERSION.SDK_INT >= 30) {
+                lm.getCurrentLocation(provider, null, c.mainExecutor) { l -> fin(l) }
+            } else {
+                @Suppress("DEPRECATION")
+                lm.requestSingleUpdate(provider, object : android.location.LocationListener {
+                    override fun onLocationChanged(l: android.location.Location) { fin(l) }
+                    override fun onStatusChanged(p: String?, s: Int, e: android.os.Bundle?) {}
+                    override fun onProviderEnabled(p: String) {}
+                    override fun onProviderDisabled(p: String) {}
+                }, android.os.Looper.getMainLooper())
+            }
+        } catch (e: Throwable) {
+            fin(null)
+        }
+    }
+
+    /**
+     * Gets a fresh, accurate location: GPS first (needs the precise permission), then network,
+     * and only then the last known one. [cb] runs on the main thread.
+     */
+    fun locate(c: Context, cb: (android.location.Location?) -> Unit) {
+        if (!hasLocationPermission(c)) { cb(null); return }
+        val fine = c.checkSelfPermission(FINE) == android.content.pm.PackageManager.PERMISSION_GRANTED
+        val lm = try { c.getSystemService(Context.LOCATION_SERVICE) as android.location.LocationManager } catch (e: Exception) { null }
+        if (lm == null) { cb(null); return }
+        val order = ArrayList<String>()
+        try {
+            if (fine && lm.isProviderEnabled(android.location.LocationManager.GPS_PROVIDER)) order.add(android.location.LocationManager.GPS_PROVIDER)
+            if (lm.isProviderEnabled(android.location.LocationManager.NETWORK_PROVIDER)) order.add(android.location.LocationManager.NETWORK_PROVIDER)
+        } catch (e: Exception) {}
+        fun next(i: Int) {
+            if (i >= order.size) { cb(lastLocation(c)); return }
+            val ms = if (order[i] == android.location.LocationManager.GPS_PROVIDER) 20000L else 8000L
+            singleFix(c, lm, order[i], ms) { l -> if (l != null) cb(l) else next(i + 1) }
+        }
+        next(0)
+    }
+
+    class Where(val name: String, val cc: String, val country: String)
+
+    /** Street-level place name for a coordinate (blocking: call off the main thread). */
+    fun reverse(c: Context, lat: Double, lon: Double): Where? {
+        return try {
+            if (!android.location.Geocoder.isPresent()) return null
+            val g = android.location.Geocoder(c, java.util.Locale("ar"))
+            @Suppress("DEPRECATION")
+            val a = g.getFromLocation(lat, lon, 1)?.firstOrNull() ?: return null
+            val city = a.locality ?: a.subAdminArea ?: a.adminArea
+            val area = a.subLocality
+            val name = when {
+                area != null && city != null && area != city -> "$area، $city"
+                city != null -> city
+                area != null -> area
+                else -> return null
+            }
+            Where(name, a.countryCode ?: "", a.countryName ?: "")
+        } catch (e: Throwable) { null }
+    }
+
+    /** "My location" button: asks for permission if needed, gets a precise fix, names the place, saves it. */
+    fun useMyLocation(a: android.app.Activity, onDone: () -> Unit) {
+        fun toast(s: String) = android.widget.Toast.makeText(a, s, android.widget.Toast.LENGTH_LONG).show()
+        if (!hasLocationPermission(a)) {
+            a.requestPermissions(arrayOf(FINE, COARSE), 7)
+            toast("اسمح بالوصول للموقع (اختر «الموقع الدقيق»)، وبعدها اضغط مرة ثانية.")
+            return
+        }
+        val fine = a.checkSelfPermission(FINE) == android.content.pm.PackageManager.PERMISSION_GRANTED
+        toast("جارٍ تحديد موقعك بدقة...")
+        locate(a) { l ->
+            if (l == null) {
+                toast("تعذّر تحديد موقعك. فعّل GPS وجرّب مكان مفتوح.")
+                return@locate
+            }
+            Thread {
+                val w = reverse(a, l.latitude, l.longitude)
+                setCity(a, w?.name ?: "موقعي الحالي", l.latitude, l.longitude)
+                setCountry(a, w?.cc?.uppercase() ?: "", w?.country ?: "")
+                a.runOnUiThread {
+                    toast(
+                        if (!fine) "تم تحديد موقعك بشكل تقريبي. فعّل «الموقع الدقيق» من أذونات التطبيق لدقة أعلى."
+                        else "تم تحديد موقعك" + (if (l.hasAccuracy()) " (الدقة ~" + Math.round(l.accuracy) + " م)" else "")
+                    )
+                    onDone()
+                }
+            }.start()
+        }
     }
 
     fun setAuto(c: Context, on: Boolean) {

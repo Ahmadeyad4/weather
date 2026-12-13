@@ -79,17 +79,9 @@ object CityPicker {
                 dlg.dismiss()
                 CountryPicker.show(a, onDone)
             }
-            ui.row("📍 موقعي الحالي", "يستخدم موقع الجهاز") {
-                val l = Core.lastLocation(a)
-                if (l == null) {
-                    a.requestPermissions(arrayOf(android.Manifest.permission.ACCESS_COARSE_LOCATION), 7)
-                    Toast.makeText(a, "اسمح بالوصول للموقع وتأكد من تفعيل GPS، ثم اختر مرة ثانية.", Toast.LENGTH_LONG).show()
-                } else {
-                    Core.setCity(a, "موقعي الحالي", l.latitude, l.longitude)
-                    Core.setCountry(a, "", "")
-                    dlg.dismiss()
-                    onDone()
-                }
+            ui.row("📍 موقعي الحالي", "يحدد مكانك بدقة عبر GPS") {
+                dlg.dismiss()
+                Core.useMyLocation(a, onDone)
             }
         }
 
