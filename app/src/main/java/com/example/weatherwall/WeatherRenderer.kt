@@ -1,0 +1,503 @@
+package com.example.weatherwall
+
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.LinearGradient
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.Rect
+import android.graphics.RectF
+import android.graphics.Shader
+import kotlin.math.sin
+import kotlin.random.Random
+
+/**
+ * Draws the weather over a base picture. Shared by the live wallpaper, the in-app preview and the
+ * still wallpaper. Rain styles: glass (drops on frosted glass), streaks (falling lines),
+ * mixed (both) and splash (falling lines + ripples). The amount of rain follows [configure]'s level.
+ *
+ * Call [step] once per frame, then [draw]. Not thread-safe: use from one thread.
+ */
+class WeatherRenderer(private val dens: Float) {
+    var w = 0
+        private set
+    var h = 0
+        private set
+
+    private var base: Bitmap? = null
+    private var frost: Bitmap? = null
+    private var cond = "clear"
+    private var style = "glass"
+    private var k = 0.5f
+
+    private var glassOn = false
+    private var streaksOn = false
+    private var ripplesOn = false
+    private var stormOn = false
+
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val gp = Paint(Paint.FILTER_BITMAP_FLAG)
+    private val mist = Paint()
+    private val rimDark = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; color = Color.BLACK }
+    private val rimLight = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; color = Color.WHITE }
+    private val hl = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE }
+    private val path = Path()
+    private val rect = RectF()
+    private val dst = Rect()
+
+    private var flash = 0
+    private var fogShift = 0f
+
+    // snow
+    private var n = 0
+    private var px = FloatArray(0)
+    private var py = FloatArray(0)
+    private var pv = FloatArray(0)
+    private var pl = FloatArray(0)
+    private var ph = FloatArray(0)
+
+    // glass: still beads
+    private var nb = 0
+    private var bx = FloatArray(0)
+    private var by = FloatArray(0)
+    private var br = FloatArray(0)
+    private var bage = FloatArray(0)
+    private var blife = FloatArray(0)
+
+    // glass: running drops
+    private var nr = 0
+    private var rx = FloatArray(0)
+    private var ry = FloatArray(0)
+    private var rr = FloatArray(0)
+    private var rv = FloatArray(0)
+    private var rt = FloatArray(0)
+    private var rs = FloatArray(0)
+    private var rtm = IntArray(0)
+    private var rdead = IntArray(0)
+    private var gv = 1f
+
+    // streaks
+    private class Layer(
+        val n: Int, val speed: Float, val len: Float, val alpha: Int, val width: Float,
+        xRange: Float, h: Int
+    ) {
+        val x = FloatArray(n) { Random.nextFloat() * xRange }
+        val y = FloatArray(n) { Random.nextFloat() * (h + len) - len }
+        val v = FloatArray(n) { speed * (0.85f + Random.nextFloat() * 0.3f) }
+        val pts = FloatArray(n * 4)
+    }
+
+    private var layers: Array<Layer> = emptyArray()
+    private var slant = 0.2f
+    private var darkA = 60
+
+    // ripples
+    private var nrp = 0
+    private var kx = FloatArray(0)
+    private var ky = FloatArray(0)
+    private var kage = FloatArray(0)
+    private var klife = FloatArray(0)
+    private var kmax = FloatArray(0)
+    private var spawnRate = 0f
+
+    private fun lerp(a: Float, b: Float, t: Float) = a + (b - a) * t
+
+    private fun eff() = if (cond == "storm") maxOf(k, 0.6f) else k
+
+    // ---------------------------------------------------------------- setup
+
+    fun resize(width: Int, height: Int) {
+        w = width
+        h = height
+        dst.set(0, 0, w, h)
+        dropFrost()
+        reset()
+    }
+
+    /** The caller owns [b] and must call setBase(null) before recycling it. */
+    fun setBase(b: Bitmap?) {
+        base = b
+        dropFrost()
+    }
+
+    fun configure(cond: String, style: String, level: Float) {
+        this.cond = cond
+        this.style = style
+        this.k = level.coerceIn(0.05f, 1f)
+        reset()
+    }
+
+    fun release() {
+        dropFrost()
+        base = null
+    }
+
+    /** Runs the simulation without drawing, so a still frame already has drops, trails and ripples. */
+    fun warmUp(frames: Int) {
+        repeat(frames) { step() }
+        flash = 0
+    }
+
+    private fun dropFrost() {
+        frost?.recycle()
+        frost = null
+    }
+
+    private fun reset() {
+        val rainy = cond == "rain" || cond == "storm"
+        stormOn = cond == "storm"
+        glassOn = rainy && (style == "glass" || style == "mixed")
+        streaksOn = rainy && style != "glass"
+        ripplesOn = rainy && style == "splash"
+        flash = 0
+        val e = eff()
+
+        n = if (cond == "snow") lerp(50f, 320f, e).toInt() else 0
+        px = FloatArray(n) { Random.nextFloat() * w }
+        py = FloatArray(n) { Random.nextFloat() * h }
+        pv = FloatArray(n) { (1.2f + Random.nextFloat() * 3f) * dens }
+        pl = FloatArray(n) { (1.5f + Random.nextFloat() * 3.5f) * dens }
+        ph = FloatArray(n) { Random.nextFloat() * 6.28f }
+
+        if (glassOn) initGlass(e)
+        if (streaksOn) initStreaks(e)
+        if (ripplesOn) initRipples(e)
+    }
+
+    private fun initGlass(e: Float) {
+        val gs = if (style == "mixed") 0.7f else 1f
+        nb = maxOf(12, (lerp(30f, 150f, e) * gs).toInt())
+        nr = maxOf(3, (lerp(4f, 20f, e) * gs).toInt())
+        gv = lerp(0.8f, 1.5f, e)
+        bx = FloatArray(nb); by = FloatArray(nb); br = FloatArray(nb)
+        bage = FloatArray(nb); blife = FloatArray(nb)
+        rx = FloatArray(nr); ry = FloatArray(nr); rr = FloatArray(nr)
+        rv = FloatArray(nr); rt = FloatArray(nr); rs = FloatArray(nr)
+        rtm = IntArray(nr); rdead = IntArray(nr)
+        for (i in 0 until nb) spawnBead(i, true)
+        for (i in 0 until nr) spawnRunner(i, true)
+    }
+
+    private fun initStreaks(e: Float) {
+        val total = lerp(70f, 560f, e) * (if (style == "mixed") 0.65f else 1f)
+        val share = floatArrayOf(0.25f, 0.35f, 0.40f)
+        val spd = floatArrayOf(0.45f, 0.7f, 1f)
+        val lens = floatArrayOf(0.45f, 0.7f, 1f)
+        val alp = intArrayOf(70, 110, 150)
+        val wid = floatArrayOf(0.5f, 0.75f, 1f)
+        val baseSpeed = lerp(16f, 32f, e) * dens
+        val baseLen = lerp(26f, 52f, e) * dens
+        slant = lerp(0.10f, 0.28f, e) + (if (stormOn) 0.10f else 0f)
+        darkA = lerp(35f, 105f, e).toInt()
+        val xr = w + slant * h
+        layers = Array(3) { i ->
+            Layer(
+                maxOf(4, (total * share[i]).toInt()), baseSpeed * spd[i], baseLen * lens[i],
+                alp[i], dens * wid[i], xr, h
+            )
+        }
+        val ma = (e * e * 85f).toInt().coerceIn(0, 255)
+        mist.shader = LinearGradient(
+            0f, h * 0.6f, 0f, h.toFloat(),
+            Color.argb(0, 200, 215, 230), Color.argb(ma, 200, 215, 230), Shader.TileMode.CLAMP
+        )
+    }
+
+    private fun initRipples(e: Float) {
+        nrp = lerp(10f, 70f, e).toInt()
+        kx = FloatArray(nrp); ky = FloatArray(nrp); kmax = FloatArray(nrp); klife = FloatArray(nrp)
+        kage = FloatArray(nrp) { -1f }
+        spawnRate = lerp(0.15f, 3f, e)
+    }
+
+    private fun spawnBead(i: Int, initial: Boolean) {
+        bx[i] = Random.nextFloat() * w
+        by[i] = Random.nextFloat() * h
+        val q = Random.nextFloat()
+        br[i] = (1.5f + q * q * 5.5f) * dens
+        blife[i] = 300f + Random.nextFloat() * 600f
+        bage[i] = if (initial) Random.nextFloat() * blife[i] else 0f
+    }
+
+    private fun spawnRunner(i: Int, initial: Boolean) {
+        rx[i] = Random.nextFloat() * w
+        ry[i] = Random.nextFloat() * h * (if (initial) 0.5f else 0.12f)
+        rr[i] = (5f + Random.nextFloat() * 5f) * dens
+        rs[i] = ry[i]
+        rv[i] = 0f
+        rt[i] = 0f
+        rtm[i] = 10 + Random.nextInt(40)
+        rdead[i] = -1
+    }
+
+    private fun spawnRipple() {
+        for (i in 0 until nrp) {
+            if (kage[i] < 0f) {
+                val depth = Random.nextFloat()
+                kx[i] = Random.nextFloat() * w
+                ky[i] = h * (0.72f + 0.26f * depth)
+                kmax[i] = lerp(10f, 34f, depth) * dens
+                klife[i] = 22f + depth * 10f
+                kage[i] = 0f
+                return
+            }
+        }
+    }
+
+    // ---------------------------------------------------------------- simulation
+
+    fun step() {
+        when (cond) {
+            "rain", "storm" -> {
+                if (glassOn) glassStep()
+                if (streaksOn) streakStep()
+                if (ripplesOn) rippleStep()
+                if (flash > 0) flash--
+                else if (stormOn && Random.nextFloat() < 0.006f) flash = 7
+            }
+            "snow" -> snowStep()
+            "fog" -> {
+                fogShift += 0.6f * dens
+                if (fogShift > w) fogShift = 0f
+            }
+            else -> {}
+        }
+    }
+
+    private fun glassStep() {
+        val hf = h.toFloat()
+        for (i in 0 until nb) {
+            bage[i] += 1f
+            if (bage[i] > blife[i] + 30f) spawnBead(i, false)
+        }
+        for (i in 0 until nr) {
+            if (rdead[i] >= 0) {
+                rdead[i]++
+                if (rdead[i] >= 60) spawnRunner(i, false)
+                continue
+            }
+            rtm[i]--
+            if (rtm[i] <= 0) {
+                if (rt[i] > 0f) {
+                    rt[i] = 0f
+                    rtm[i] = 10 + Random.nextInt(50)
+                } else {
+                    rt[i] = (1.2f + Random.nextFloat() * 3.2f) * dens * gv
+                    rtm[i] = 15 + Random.nextInt(60)
+                }
+            }
+            rv[i] += (rt[i] - rv[i]) * 0.2f
+            ry[i] += rv[i]
+            rx[i] += (Random.nextFloat() - 0.5f) * 0.25f * dens
+            if (ry[i] > hf + rr[i]) rdead[i] = 0
+        }
+    }
+
+    private fun streakStep() {
+        val hf = h.toFloat()
+        val xr = w + slant * h
+        for (l in layers) {
+            for (i in 0 until l.n) {
+                l.x[i] -= slant * l.v[i]
+                l.y[i] += l.v[i]
+                if (l.y[i] - l.len > hf) {
+                    l.y[i] = -Random.nextFloat() * hf * 0.15f
+                    l.x[i] = Random.nextFloat() * xr
+                }
+            }
+        }
+    }
+
+    private fun rippleStep() {
+        var want = spawnRate
+        while (want > 0f) {
+            if (want >= 1f || Random.nextFloat() < want) spawnRipple()
+            want -= 1f
+        }
+        for (i in 0 until nrp) {
+            if (kage[i] >= 0f) {
+                kage[i] += 1f
+                if (kage[i] > klife[i]) kage[i] = -1f
+            }
+        }
+    }
+
+    private fun snowStep() {
+        val hf = h.toFloat()
+        for (i in 0 until n) {
+            ph[i] += 0.04f
+            py[i] += pv[i]
+            px[i] += sin(ph[i]) * 1.2f * dens
+            if (py[i] > hf + pl[i]) {
+                py[i] = -pl[i]
+                px[i] = Random.nextFloat() * w
+            }
+        }
+    }
+
+    // ---------------------------------------------------------------- drawing
+
+    /** Frosted copy of the picture: mostly blurred, slightly darkened. Built once per picture. */
+    private fun ensureFrost() {
+        if (frost != null || w == 0 || h == 0) return
+        val b = base ?: return
+        try {
+            val f = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+            val c = Canvas(f)
+            val fp = Paint(Paint.FILTER_BITMAP_FLAG)
+            c.drawBitmap(b, null, dst, fp)
+            val small = Bitmap.createScaledBitmap(b, maxOf(1, w / 16), maxOf(1, h / 16), true)
+            fp.alpha = 205
+            c.drawBitmap(small, null, dst, fp)
+            small.recycle()
+            c.drawColor(Color.argb(45, 15, 25, 45))
+            frost = f
+        } catch (e: Throwable) {
+        }
+    }
+
+    fun draw(cv: Canvas) {
+        val b = base
+        val wf = w.toFloat()
+        val hf = h.toFloat()
+        if (glassOn) ensureFrost()
+        val fr = if (glassOn) frost else null
+        when {
+            fr != null -> cv.drawBitmap(fr, 0f, 0f, null)
+            b != null -> cv.drawBitmap(b, null, dst, null)
+            else -> cv.drawColor(Color.rgb(20, 30, 50))
+        }
+        when (cond) {
+            "rain", "storm" -> {
+                if (glassOn && (b == null || fr == null)) return
+                paint.style = Paint.Style.FILL
+                if (stormOn) {
+                    paint.color = Color.argb(55, 0, 0, 0)
+                    cv.drawRect(0f, 0f, wf, hf, paint)
+                }
+                if (streaksOn) {
+                    paint.color = Color.argb(darkA, 10, 20, 40)
+                    cv.drawRect(0f, 0f, wf, hf, paint)
+                }
+                if (glassOn && b != null) glassPaint(cv, b)
+                if (streaksOn) streakPaint(cv)
+                if (ripplesOn) ripplePaint(cv)
+                if (streaksOn) cv.drawRect(0f, hf * 0.6f, wf, hf, mist)
+                if (flash > 0) {
+                    paint.style = Paint.Style.FILL
+                    paint.color = Color.argb((flash * 20).coerceIn(0, 255), 255, 255, 255)
+                    cv.drawRect(0f, 0f, wf, hf, paint)
+                }
+            }
+            "snow" -> {
+                paint.style = Paint.Style.FILL
+                paint.color = Color.argb(45, 255, 255, 255)
+                cv.drawRect(0f, 0f, wf, hf, paint)
+                paint.color = Color.argb(220, 255, 255, 255)
+                for (i in 0 until n) cv.drawCircle(px[i], py[i], pl[i], paint)
+            }
+            "fog" -> {
+                paint.style = Paint.Style.FILL
+                paint.color = Color.argb(110, 200, 205, 212)
+                cv.drawRect(0f, 0f, wf, hf, paint)
+                paint.color = Color.argb(40, 255, 255, 255)
+                for (i in 0 until 3) {
+                    val cx = ((fogShift + i * wf / 3f) % (wf * 1.4f)) - wf * 0.2f
+                    cv.drawCircle(cx, hf * (0.25f + 0.25f * i), wf * 0.55f, paint)
+                }
+            }
+            else -> {}
+        }
+    }
+
+    private fun streakPaint(cv: Canvas) {
+        paint.style = Paint.Style.STROKE
+        paint.strokeCap = Paint.Cap.ROUND
+        paint.color = Color.rgb(210, 228, 255)
+        for (l in layers) {
+            for (i in 0 until l.n) {
+                val j = i * 4
+                l.pts[j] = l.x[i] + slant * l.len
+                l.pts[j + 1] = l.y[i] - l.len
+                l.pts[j + 2] = l.x[i]
+                l.pts[j + 3] = l.y[i]
+            }
+            paint.strokeWidth = l.width
+            paint.alpha = l.alpha
+            cv.drawLines(l.pts, 0, l.n * 4, paint)
+        }
+        paint.style = Paint.Style.FILL
+    }
+
+    private fun ripplePaint(cv: Canvas) {
+        paint.style = Paint.Style.STROKE
+        paint.strokeWidth = maxOf(1f, dens * 1.2f)
+        paint.color = Color.rgb(225, 238, 255)
+        for (i in 0 until nrp) {
+            if (kage[i] < 0f) continue
+            val t = kage[i] / klife[i]
+            val r = kmax[i] * t
+            val a = 1f - t
+            paint.alpha = (a * 150).toInt().coerceIn(0, 255)
+            rect.set(kx[i] - r, ky[i] - r * 0.3f, kx[i] + r, ky[i] + r * 0.3f)
+            cv.drawOval(rect, paint)
+            if (t > 0.25f) {
+                val r2 = r * 0.6f
+                paint.alpha = (a * 80).toInt().coerceIn(0, 255)
+                rect.set(kx[i] - r2, ky[i] - r2 * 0.3f, kx[i] + r2, ky[i] + r2 * 0.3f)
+                cv.drawOval(rect, paint)
+            }
+        }
+        paint.style = Paint.Style.FILL
+    }
+
+    private fun glassPaint(cv: Canvas, b: Bitmap) {
+        val hf = h.toFloat()
+        for (i in 0 until nb) {
+            val age = bage[i]
+            val a = minOf(1f, age / 15f) * (if (age > blife[i]) 1f - (age - blife[i]) / 30f else 1f)
+            drop(cv, b, bx[i], by[i], br[i], a)
+        }
+        for (i in 0 until nr) {
+            if (rdead[i] >= 0) {
+                val f = 1f - rdead[i] / 60f
+                if (f > 0f) trail(cv, b, rx[i], rs[i], hf, rr[i], f * 0.8f)
+                continue
+            }
+            trail(cv, b, rx[i], rs[i], ry[i], rr[i], 0.9f)
+            drop(cv, b, rx[i], ry[i], rr[i], 1f)
+        }
+    }
+
+    /** A clear drop: shows the sharp picture inside a circle, with a dark top rim and bright bottom rim. */
+    private fun drop(cv: Canvas, b: Bitmap, x: Float, y: Float, r: Float, a: Float) {
+        if (a <= 0f) return
+        cv.save()
+        path.reset()
+        path.addCircle(x, y, r, Path.Direction.CW)
+        cv.clipPath(path)
+        gp.alpha = (a * 255).toInt().coerceIn(0, 255)
+        cv.drawBitmap(b, null, dst, gp)
+        cv.restore()
+        val sw = maxOf(1f, r * 0.18f)
+        rect.set(x - r, y - r, x + r, y + r)
+        rimDark.strokeWidth = sw
+        rimDark.alpha = (a * 110).toInt().coerceIn(0, 255)
+        cv.drawArc(rect, 190f, 160f, false, rimDark)
+        rimLight.strokeWidth = sw
+        rimLight.alpha = (a * 150).toInt().coerceIn(0, 255)
+        cv.drawArc(rect, 10f, 160f, false, rimLight)
+        hl.alpha = (a * 220).toInt().coerceIn(0, 255)
+        cv.drawCircle(x - r * 0.38f, y - r * 0.42f, r * 0.2f, hl)
+    }
+
+    private fun trail(cv: Canvas, b: Bitmap, x: Float, y0: Float, y1: Float, r: Float, a: Float) {
+        if (y1 <= y0 || a <= 0f) return
+        cv.save()
+        cv.clipRect(x - r * 0.28f, y0, x + r * 0.28f, y1)
+        gp.alpha = (a * 255).toInt().coerceIn(0, 255)
+        cv.drawBitmap(b, null, dst, gp)
+        cv.restore()
+    }
+}

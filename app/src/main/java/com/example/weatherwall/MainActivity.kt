@@ -49,7 +49,7 @@ class MainActivity : Activity() {
         Thread {
             try {
                 val f = Weather.load(this)
-                try { Core.onWeather(this, f.code) } catch (e: Throwable) {}
+                try { Core.onWeather(this, f.code, f.precip) } catch (e: Throwable) {}
                 runOnUiThread { if (my == gen) render(f, null) }
             } catch (e: Throwable) {
                 runOnUiThread {
@@ -96,6 +96,7 @@ class MainActivity : Activity() {
             Ui.press(this) { CityPicker.show(this@MainActivity) { cityChanged() } }
         }
         bar.addView(city, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        bar.addView(iconBtn("👁") { startActivity(Intent(this, PreviewActivity::class.java)) })
         bar.addView(iconBtn("⟳") { refresh(); Toast.makeText(this, "جارٍ التحديث...", Toast.LENGTH_SHORT).show() })
         bar.addView(iconBtn("⚙") { startActivity(Intent(this, SettingsActivity::class.java)) })
         content.addView(bar, lp())

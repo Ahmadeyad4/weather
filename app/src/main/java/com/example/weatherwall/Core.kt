@@ -66,9 +66,10 @@ object Core {
     }
 
     /** Called by the main screen after a fresh forecast: keeps the wallpaper in sync. */
-    fun onWeather(c: Context, code: Int) {
+    fun onWeather(c: Context, code: Int, mm: Double = 0.0) {
         val cond = map(code)
         val p = prefs(c)
+        Fx.save(c, code, mm)
         p.edit().putString("cond", cond).apply()
         if (!isLive(c) && p.getBoolean("auto", false) && cond != p.getString("last", "")) apply(c, cond)
     }
@@ -101,12 +102,15 @@ object Core {
         val p = prefs(c)
         val lat = p.getFloat("lat", DEF_LAT)
         val lon = p.getFloat("lon", DEF_LON)
-        val url = URL("https://api.open-meteo.com/v1/forecast?latitude=$lat&longitude=$lon&current=weather_code")
+        val url = URL("https://api.open-meteo.com/v1/forecast?latitude=$lat&longitude=$lon&current=weather_code,precipitation")
         val con = url.openConnection() as HttpURLConnection
         con.connectTimeout = 15000
         con.readTimeout = 15000
         val txt = con.inputStream.bufferedReader().use { it.readText() }
-        return map(JSONObject(txt).getJSONObject("current").getInt("weather_code"))
+        val cur = JSONObject(txt).getJSONObject("current")
+        val code = cur.getInt("weather_code")
+        Fx.save(c, code, cur.optDouble("precipitation", 0.0))
+        return map(code)
     }
 
     /** Returns the applied condition, or null if the weather could not be fetched. */
@@ -121,7 +125,7 @@ object Core {
         val f = File(c.filesDir, "base.jpg")
         if (!f.exists()) return
         val base = BitmapFactory.decodeFile(f.path) ?: return
-        val out = if (cond == "clear") base else draw(base, cond)
+        val out = if (cond == "clear") base else Fx.renderStatic(c, base, cond)
         val p = prefs(c)
         val flags = if (p.getBoolean("home", false))
             WallpaperManager.FLAG_LOCK or WallpaperManager.FLAG_SYSTEM
@@ -216,39 +220,6 @@ object Core {
 
     /** True when a base image exists, grabbing the device wallpaper automatically if needed. */
     fun ensureBase(c: Context): Boolean = hasBase(c) || captureCurrent(c)
-
-    private fun draw(src: Bitmap, cond: String): Bitmap {
-        val b = src.copy(Bitmap.Config.ARGB_8888, true)
-        val cv = Canvas(b)
-        val w = b.width.toFloat()
-        val h = b.height.toFloat()
-        val p = Paint(Paint.ANTI_ALIAS_FLAG)
-        if (cond == "fog") {
-            p.color = Color.argb(120, 200, 205, 212)
-            cv.drawRect(0f, 0f, w, h, p)
-        } else if (cond == "snow") {
-            p.color = Color.argb(45, 255, 255, 255)
-            cv.drawRect(0f, 0f, w, h, p)
-            repeat(170) {
-                p.color = Color.argb(120 + Random.nextInt(110), 255, 255, 255)
-                cv.drawCircle(Random.nextFloat() * w, Random.nextFloat() * h, 3f + Random.nextFloat() * 9f, p)
-            }
-        } else {
-            val storm = cond == "storm"
-            p.color = Color.argb(if (storm) 110 else 70, 10, 20, 40)
-            cv.drawRect(0f, 0f, w, h, p)
-            p.strokeCap = Paint.Cap.ROUND
-            repeat(if (storm) 320 else 220) {
-                val x = Random.nextFloat() * w
-                val y = Random.nextFloat() * h
-                val len = 40f + Random.nextFloat() * 60f
-                p.strokeWidth = 2f + Random.nextFloat() * 3f
-                p.color = Color.argb(90 + Random.nextInt(100), 200, 225, 255)
-                cv.drawLine(x, y, x - len * 0.25f, y + len, p)
-            }
-        }
-        return b
-    }
 }
 
 class WeatherWorker(c: Context, p: WorkerParameters) : Worker(c, p) {

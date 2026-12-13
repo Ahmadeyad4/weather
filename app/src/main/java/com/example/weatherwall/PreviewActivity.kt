@@ -1,0 +1,266 @@
+package com.example.weatherwall
+
+import android.app.Activity
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Matrix
+import android.graphics.Paint
+import android.os.Bundle
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup
+import android.widget.FrameLayout
+import android.widget.LinearLayout
+import android.widget.SeekBar
+import android.widget.TextView
+import android.widget.Toast
+import java.io.File
+
+/** The wallpaper picture with the weather animated on it, shown full screen inside the app. */
+class PreviewView(ctx: Context) : View(ctx) {
+    val fx = WeatherRenderer(ctx.resources.displayMetrics.density)
+    private var raw: Bitmap? = null
+    private var fitted: Bitmap? = null
+    private var sourceSet = false
+    var running = true
+
+    /** [src] is the user's picture, or null to use a demo scene. */
+    fun setSource(src: Bitmap?) {
+        raw = src
+        sourceSet = true
+        fit()
+    }
+
+    override fun onSizeChanged(w: Int, h: Int, ow: Int, oh: Int) {
+        super.onSizeChanged(w, h, ow, oh)
+        fx.resize(w, h)
+        fit()
+    }
+
+    /** Crops the picture to exactly this view's size so it is never stretched. */
+    private fun fit() {
+        if (width == 0 || height == 0 || !sourceSet) return
+        var src: Bitmap? = raw
+        if (src == null) src = try { Scenes.render("city", width, height) } catch (e: Throwable) { null }
+        if (src == null) return
+        try {
+            val out = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+            val sc = maxOf(width.toFloat() / src.width, height.toFloat() / src.height)
+            val m = Matrix()
+            m.postScale(sc, sc)
+            m.postTranslate((width - src.width * sc) / 2f, (height - src.height * sc) / 2f)
+            Canvas(out).drawBitmap(src, m, Paint(Paint.FILTER_BITMAP_FLAG))
+            fx.setBase(null)
+            fitted?.recycle()
+            fitted = out
+            fx.setBase(out)
+        } catch (e: Throwable) {
+        }
+        if (raw == null) src.recycle()
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        fx.step()
+        fx.draw(canvas)
+        if (running) postInvalidateDelayed(33)
+    }
+
+    fun release() {
+        running = false
+        fx.setBase(null)
+        fx.release()
+        fitted?.recycle()
+        fitted = null
+        raw?.recycle()
+        raw = null
+    }
+}
+
+class PreviewActivity : Activity() {
+    private lateinit var pv: PreviewView
+    private lateinit var panel: LinearLayout
+    private lateinit var status: TextView
+    private lateinit var levelText: TextView
+    private val condChips = LinkedHashMap<String, TextView>()
+    private val styleChips = LinkedHashMap<String, TextView>()
+    private var cond = "clear"
+    private var style = "glass"
+    private var level = 0.5f
+    private var lastApply = 0L
+    private val on = 0xFF3D7BD9.toInt()
+    private val off = 0xFF2C3646.toInt()
+
+    private fun dp(v: Int) = Ui.dp(this, v)
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        window.decorView.layoutDirection = View.LAYOUT_DIRECTION_RTL
+        window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.BLACK))
+        hideBars()
+
+        cond = Core.prefs(this).getString("cond", "clear") ?: "clear"
+        style = Fx.style(this)
+        level = Fx.intensity(this)
+
+        pv = PreviewView(this)
+        pv.setOnClickListener { panel.visibility = if (panel.visibility == View.VISIBLE) View.GONE else View.VISIBLE }
+
+        val root = FrameLayout(this)
+        root.addView(pv, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+
+        // top bar
+        val top = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(12), dp(28), dp(16), dp(8))
+        }
+        top.addView(Ui.text(this, "→", 28f).apply {
+            setPadding(dp(8), dp(6), dp(16), dp(6))
+            contentDescription = "رجوع"
+            Ui.press(this) { finish() }
+        })
+        status = Ui.text(this, "", 16f, bold = true).apply { setShadowLayer(6f, 0f, 2f, Color.BLACK) }
+        top.addView(status)
+        root.addView(top, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP))
+
+        // bottom panel
+        panel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = Ui.card(this@PreviewActivity, Color.argb(215, 12, 18, 28), 22)
+            setPadding(dp(14), dp(14), dp(14), dp(12))
+        }
+        panel.addView(Ui.text(this, "الجو (للمعاينة فقط)", 12f, 0xFF9AA7B8.toInt()))
+        val conds = listOf("rain" to "🌧️ مطر", "storm" to "⛈️ عاصفة", "snow" to "❄️ ثلج", "fog" to "🌫️ ضباب", "clear" to "☀️ صحو")
+        panel.addView(chipRow(conds.map { it.first to it.second }, condChips) { k -> cond = k; applyFx() })
+
+        panel.addView(Ui.text(this, "شكل المطر (يُحفظ)", 12f, 0xFF9AA7B8.toInt()).apply { setPadding(0, dp(10), 0, 0) })
+        panel.addView(chipRow(Fx.styles.map { it.id to it.short }, styleChips) { k ->
+            style = k
+            Fx.setStyle(this, k)
+            applyFx()
+        })
+
+        levelText = Ui.text(this, "", 14f).apply { setPadding(0, dp(12), 0, 0) }
+        panel.addView(levelText)
+        panel.addView(SeekBar(this).apply {
+            max = 100
+            progress = (level * 100).toInt()
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(sb: SeekBar?, p: Int, fromUser: Boolean) {
+                    if (!fromUser) return
+                    level = maxOf(0.05f, p / 100f)
+                    updateTexts()
+                    val now = System.currentTimeMillis()
+                    if (now - lastApply > 150) applyFx()
+                }
+
+                override fun onStartTrackingTouch(sb: SeekBar?) {}
+
+                override fun onStopTrackingTouch(sb: SeekBar?) { applyFx() }
+            })
+        })
+        panel.addView(Ui.text(this, "الغزارة بالخلفية الفعلية تتبع الطقس الحقيقي تلقائياً. اضغط على الصورة لإخفاء/إظهار الأزرار.", 11f, 0xFF9AA7B8.toInt()).apply {
+            setPadding(0, dp(6), 0, 0)
+        })
+
+        root.addView(panel, FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM
+        ).apply { setMargins(dp(12), 0, dp(12), dp(16)) })
+
+        setContentView(root)
+        applyFx()
+        loadSource()
+        if (cond == "clear") {
+            Toast.makeText(this, "الجو صحو الآن. جرّب «مطر» من الأسفل لتشوفه على خلفيتك.", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private fun chipRow(items: List<Pair<String, String>>, store: MutableMap<String, TextView>, pick: (String) -> Unit): LinearLayout {
+        val line = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, dp(6), 0, 0)
+        }
+        items.forEachIndexed { i, (key, label) ->
+            val chip = Ui.text(this, label, 13f).apply {
+                gravity = Gravity.CENTER
+                setPadding(dp(2), dp(10), dp(2), dp(10))
+                Ui.press(this) { pick(key) }
+            }
+            store[key] = chip
+            line.addView(chip, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                if (i < items.size - 1) marginEnd = dp(6)
+            })
+        }
+        return line
+    }
+
+    private fun applyFx() {
+        lastApply = System.currentTimeMillis()
+        pv.fx.configure(cond, style, level)
+        condChips.forEach { (k, v) -> v.background = Ui.card(this, if (k == cond) on else off, 14) }
+        styleChips.forEach { (k, v) -> v.background = Ui.card(this, if (k == style) on else off, 14) }
+        updateTexts()
+    }
+
+    private fun updateTexts() {
+        val real = Core.prefs(this).getString("cond", "clear") ?: "clear"
+        status.text = "الجو الآن: " + Core.name(real) + (if (cond != real) "  ·  معاينة: " + Core.name(cond) else "")
+        val hasLevel = cond == "rain" || cond == "storm" || cond == "snow"
+        levelText.text = if (hasLevel) "الغزارة: " + Fx.levelName(level) + "  (" + Math.round(level * 100) + "%)" else "الغزارة: —"
+        levelText.alpha = if (hasLevel) 1f else 0.5f
+    }
+
+    private fun loadSource() {
+        Thread {
+            var bmp: Bitmap? = null
+            try {
+                if (Core.ensureBase(this)) bmp = BitmapFactory.decodeFile(File(filesDir, "base.jpg").path)
+            } catch (e: Throwable) {
+            }
+            runOnUiThread {
+                if (isFinishing) {
+                    bmp?.recycle()
+                } else {
+                    if (bmp == null) {
+                        Toast.makeText(this, "ما لقيت صورة خلفية، هذه صورة تجريبية. اختر صورة من الإعدادات.", Toast.LENGTH_LONG).show()
+                    }
+                    pv.setSource(bmp)
+                }
+            }
+        }.start()
+    }
+
+    @Suppress("DEPRECATION")
+    private fun hideBars() {
+        window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_FULLSCREEN or
+            View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or
+            View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or
+            View.SYSTEM_UI_FLAG_LAYOUT_STABLE or
+            View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or
+            View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) hideBars()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        pv.running = true
+        pv.invalidate()
+    }
+
+    override fun onPause() {
+        pv.running = false
+        super.onPause()
+    }
+
+    override fun onDestroy() {
+        pv.release()
+        super.onDestroy()
+    }
+}

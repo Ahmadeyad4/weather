@@ -28,6 +28,11 @@
         </provider>
         <activity android:name=".SettingsActivity" android:exported="false" />
         <activity android:name=".GalleryActivity" android:exported="false" />
+        <activity
+            android:name=".PreviewActivity"
+            android:exported="false"
+            android:screenOrientation="portrait"
+            android:theme="@android:style/Theme.Material.NoActionBar.Fullscreen" />
         <service
             android:name=".RainWallpaperService"
             android:exported="true"

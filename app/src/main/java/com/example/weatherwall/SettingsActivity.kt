@@ -10,6 +10,9 @@ import android.os.Bundle
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
+import android.view.ViewOutlineProvider
+import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.Switch
@@ -107,6 +110,51 @@ class SettingsActivity : Activity() {
         return wrap
     }
 
+    /** Thumbnail of the wallpaper: tap it to watch the weather animated on it, full screen. */
+    private fun previewCard(): View {
+        val wrap = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(Ui.dp(this@SettingsActivity, 12), Ui.dp(this@SettingsActivity, 12), Ui.dp(this@SettingsActivity, 12), Ui.dp(this@SettingsActivity, 12))
+        }
+        val frame = FrameLayout(this).apply {
+            background = Ui.card(this@SettingsActivity, 0xFF2C3646.toInt(), 16)
+            outlineProvider = ViewOutlineProvider.BACKGROUND
+            clipToOutline = true
+            Ui.press(this) { startActivity(Intent(this@SettingsActivity, PreviewActivity::class.java)) }
+        }
+        val iv = ImageView(this).apply { scaleType = ImageView.ScaleType.CENTER_CROP }
+        frame.addView(iv, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        frame.addView(Ui.text(this, "👁  اضغط لمعاينة الطقس مباشرة على خلفيتك", 14f, bold = true).apply {
+            gravity = Gravity.CENTER
+            setShadowLayer(8f, 0f, 2f, Color.BLACK)
+            setBackgroundColor(Color.argb(110, 0, 0, 0))
+            setPadding(Ui.dp(this@SettingsActivity, 8), Ui.dp(this@SettingsActivity, 10), Ui.dp(this@SettingsActivity, 8), Ui.dp(this@SettingsActivity, 10))
+        }, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM))
+        wrap.addView(frame, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, 190)))
+        Thread {
+            val bmp = Fx.loadThumb(this, 600)
+            runOnUiThread { if (!isFinishing && bmp != null) iv.setImageBitmap(bmp) }
+        }.start()
+        return wrap
+    }
+
+    private fun styleRows(): List<View> {
+        val cur = Fx.style(this)
+        val rows = ArrayList<View>()
+        rows.add(previewCard())
+        Fx.styles.forEach { st ->
+            rows.add(row((if (st.id == cur) "●  " else "○  ") + st.name, st.desc) {
+                Fx.setStyle(this, st.id)
+                toast("تم اختيار: " + st.name)
+                build()
+            })
+        }
+        val k = Fx.intensity(this)
+        rows.add(row("غزارة المطر", "تتبع الطقس الحقيقي تلقائياً: كل ما زاد المطر زادت كثافته بالخلفية. آخر قراءة: " +
+            Fx.levelName(k) + " (" + Math.round(k * 100) + "%)", null))
+        return rows
+    }
+
     private fun build() {
         box.removeAllViews()
         val bar = LinearLayout(this).apply {
@@ -132,6 +180,8 @@ class SettingsActivity : Activity() {
                 build()
             }
         ))
+
+        section("شكل المطر", styleRows())
 
         section("خلفية القفل", listOf(
             row("معرض الخلفيات", "اختر من خلفيات جاهزة داخل التطبيق") {
