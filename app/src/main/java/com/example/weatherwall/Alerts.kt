@@ -27,6 +27,19 @@ object Alerts {
 
     fun isOn(c: Context) = Core.prefs(c).getBoolean("alert", false)
 
+    fun quietOn(c: Context) = Core.prefs(c).getBoolean("quiet_on", false)
+    fun quietFrom(c: Context) = Core.prefs(c).getInt("quiet_from", 23)
+    fun quietTo(c: Context) = Core.prefs(c).getInt("quiet_to", 7)
+
+    /** True during the "quiet hours" chosen in the settings (no notifications then). */
+    fun inQuiet(c: Context): Boolean {
+        if (!quietOn(c)) return false
+        val h = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
+        val a = quietFrom(c)
+        val b = quietTo(c)
+        return if (a <= b) h in a until b else (h >= a || h < b)
+    }
+
     fun setOn(c: Context, on: Boolean) {
         Core.prefs(c).edit().putBoolean("alert", on).putString("alert_key", "").apply()
         val wm = WorkManager.getInstance(c)
@@ -74,6 +87,7 @@ object Alerts {
 
     /** Looks at the next hours. Returns true when a new "rain soon" notification was sent. */
     fun check(c: Context): Boolean {
+        if (inQuiet(c)) return false
         val p = Core.prefs(c)
         val lat = p.getFloat("lat", Core.DEF_LAT)
         val lon = p.getFloat("lon", Core.DEF_LON)

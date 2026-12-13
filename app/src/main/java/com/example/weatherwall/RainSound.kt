@@ -24,6 +24,11 @@ object RainSound {
 
     fun enabled(c: Context) = Core.prefs(c).getBoolean("sound", true)
 
+    /** Master volume of rain and thunder, 0..1. */
+    fun volume(c: Context) = Core.prefs(c).getFloat("snd_vol", 0.8f)
+
+    fun setVolume(c: Context, v: Float) = Core.prefs(c).edit().putFloat("snd_vol", v).apply()
+
     fun setEnabled(c: Context, on: Boolean) {
         Core.prefs(c).edit().putBoolean("sound", on).apply()
         if (!on) stop()
@@ -36,7 +41,7 @@ object RainSound {
             return
         }
         val k = if (cond == "storm") maxOf(level, 0.6f) else level
-        val vol = (0.10f + 0.90f * k).coerceIn(0.05f, 1f)
+        val vol = ((0.10f + 0.90f * k) * volume(c)).coerceIn(0f, 1f)
         try {
             var t = track
             if (t == null) {
@@ -80,10 +85,11 @@ object RainSound {
     /** Thunder after a lightning strike: the farther the strike ([far] 0..1) the later and the softer. Only while the rain sound is playing. */
     fun thunder(c: Context, far: Float) {
         if (!enabled(c) || track == null) return
-        handler.postDelayed({ playThunder(far) }, (250 + far * 2200f).toLong())
+        val vm = volume(c)
+        handler.postDelayed({ playThunder(far, vm) }, (250 + far * 2200f).toLong())
     }
 
-    private fun playThunder(far: Float) {
+    private fun playThunder(far: Float, vm: Float) {
         if (track == null) return
         try {
             val data = thunderPcm ?: synthThunder().also { thunderPcm = it }
@@ -92,7 +98,7 @@ object RainSound {
                 try { it.release() } catch (e: Throwable) {}
             }
             val t = makeTrack(data)
-            t.setVolume((0.95f - 0.55f * far).coerceIn(0.2f, 1f))
+            t.setVolume(((0.95f - 0.55f * far) * vm).coerceIn(0f, 1f))
             t.play()
             thunderTrack = t
         } catch (e: Throwable) {

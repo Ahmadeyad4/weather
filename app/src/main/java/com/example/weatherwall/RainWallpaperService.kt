@@ -34,7 +34,7 @@ class RainWallpaperService : WallpaperService() {
         private val frame = object : Runnable {
             override fun run() {
                 drawFrame()
-                if (visible) handler.postDelayed(this, 33)
+                if (visible) handler.postDelayed(this, if (fx.lite) 66L else 33L)
             }
         }
 
@@ -83,6 +83,8 @@ class RainWallpaperService : WallpaperService() {
             val s = Fx.style(ctx)
             val k = Fx.levelOf(ctx, c)
             fx.setTime(Fx.timeTint(ctx))
+            fx.lightning = Fx.lightningOn(ctx)
+            fx.lite = Fx.saverOn(ctx)
             val wd = Fx.wind01(ctx)
             val ea = Fx.windEast(ctx)
             if (force || c != cond || s != style || abs(k - level) > 0.04f || abs(wd - wind) > 0.06f || (ea > 0.15f) != (east > 0.15f)) {

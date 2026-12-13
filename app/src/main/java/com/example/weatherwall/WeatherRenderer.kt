@@ -56,6 +56,18 @@ class WeatherRenderer(private val dens: Float) {
 
     /** Called when lightning strikes, with how far it is (0 close .. 1 far): lets the app play thunder after a delay. */
     var onThunder: ((Float) -> Unit)? = null
+    /** Lightning strikes by themselves in a storm (the preview button can still force one). */
+    var lightning = true
+
+    /** Battery saver: half the particles. */
+    var lite = false
+        set(v) {
+            if (field != v) {
+                field = v
+                reset()
+            }
+        }
+    private val q get() = if (lite) 0.5f else 1f
     private val boltPath = Path()
     private val branchPath = Path()
 
@@ -201,8 +213,8 @@ class WeatherRenderer(private val dens: Float) {
 
         val dustOn = cond == "dust"
         n = when (cond) {
-            "snow" -> lerp(50f, 320f, e).toInt()
-            "dust" -> lerp(90f, 380f, e).toInt()
+            "snow" -> (lerp(50f, 320f, e) * q).toInt()
+            "dust" -> (lerp(90f, 380f, e) * q).toInt()
             else -> 0
         }
         px = FloatArray(n) { Random.nextFloat() * w }
@@ -226,8 +238,8 @@ class WeatherRenderer(private val dens: Float) {
 
     private fun initGlass(e: Float) {
         val gs = if (style == "mixed") 0.7f else 1f
-        nb = maxOf(12, (lerp(30f, 150f, e) * gs).toInt())
-        nr = maxOf(3, (lerp(4f, 20f, e) * gs).toInt())
+        nb = maxOf(12, (lerp(30f, 150f, e) * gs * q).toInt())
+        nr = maxOf(3, (lerp(4f, 20f, e) * gs * q).toInt())
         gv = lerp(0.8f, 1.5f, e)
         bx = FloatArray(nb); by = FloatArray(nb); br = FloatArray(nb)
         bage = FloatArray(nb); blife = FloatArray(nb)
@@ -239,7 +251,7 @@ class WeatherRenderer(private val dens: Float) {
     }
 
     private fun initStreaks(e: Float) {
-        val total = lerp(70f, 560f, e) * (if (style == "mixed") 0.65f else 1f)
+        val total = lerp(70f, 560f, e) * (if (style == "mixed") 0.65f else 1f) * q
         val share = floatArrayOf(0.25f, 0.35f, 0.40f)
         val spd = floatArrayOf(0.45f, 0.7f, 1f)
         val lens = floatArrayOf(0.45f, 0.7f, 1f)
@@ -268,7 +280,7 @@ class WeatherRenderer(private val dens: Float) {
     }
 
     private fun initRipples(e: Float) {
-        nrp = lerp(10f, 70f, e).toInt()
+        nrp = maxOf(4, (lerp(10f, 70f, e) * q).toInt())
         kx = FloatArray(nrp); ky = FloatArray(nrp); kmax = FloatArray(nrp); klife = FloatArray(nrp)
         kage = FloatArray(nrp) { -1f }
         spawnRate = lerp(0.15f, 3f, e)
@@ -317,7 +329,7 @@ class WeatherRenderer(private val dens: Float) {
                 if (streaksOn) streakStep()
                 if (ripplesOn) rippleStep()
                 if (flash > 0) flash--
-                else if (stormOn && Random.nextFloat() < 0.007f) strike()
+                else if (stormOn && lightning && Random.nextFloat() < 0.007f) strike()
             }
             "snow" -> snowStep()
             "dust" -> dustStep()

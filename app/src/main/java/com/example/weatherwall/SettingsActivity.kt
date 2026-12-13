@@ -1,6 +1,8 @@
 package com.example.weatherwall
 
 import android.app.Activity
+import android.app.AlertDialog
+import android.app.TimePickerDialog
 import android.app.WallpaperManager
 import android.content.ComponentName
 import android.content.Intent
@@ -15,6 +17,7 @@ import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
+import android.widget.SeekBar
 import android.widget.Switch
 import android.widget.TextView
 import android.widget.Toast
@@ -70,6 +73,73 @@ class SettingsActivity : Activity() {
         sw.setOnCheckedChangeListener { _, v -> change(v) }
         r.addView(sw)
         return r
+    }
+
+    private fun sliderRow(title: String, sub: String, value: Float, change: (Float) -> Unit): LinearLayout {
+        val r = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(Ui.dp(this@SettingsActivity, 16), Ui.dp(this@SettingsActivity, 12), Ui.dp(this@SettingsActivity, 16), Ui.dp(this@SettingsActivity, 8))
+        }
+        val label = Ui.text(this, title + "  ‎" + Math.round(value * 100) + "%", 17f)
+        r.addView(label)
+        if (sub.isNotEmpty()) r.addView(Ui.text(this, sub, 13f, muted))
+        r.addView(SeekBar(this).apply {
+            max = 100
+            progress = Math.round(value * 100)
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(sb: SeekBar?, p: Int, fromUser: Boolean) {
+                    if (!fromUser) return
+                    label.text = title + "  ‎" + p + "%"
+                    change(p / 100f)
+                }
+
+                override fun onStartTrackingTouch(sb: SeekBar?) {}
+
+                override fun onStopTrackingTouch(sb: SeekBar?) {}
+            })
+        })
+        return r
+    }
+
+    /** Greys out a row and makes it unusable while the option it depends on is off. */
+    private fun dimIf(off: Boolean, v: View): View {
+        if (off) {
+            v.alpha = 0.4f
+            lock(v)
+        }
+        return v
+    }
+
+    private fun lock(v: View) {
+        v.setOnClickListener(null)
+        v.isClickable = false
+        v.isEnabled = false
+        if (v is ViewGroup) for (i in 0 until v.childCount) lock(v.getChildAt(i))
+    }
+
+    private fun hourLabel(h: Int) = "‎" + (if (h % 12 == 0) 12 else h % 12) + (if (h < 12) " ص" else " م")
+
+    private fun pickHour(key: String, def: Int) {
+        val cur = p().getInt(key, def)
+        TimePickerDialog(this, { _, h, _ -> p().edit().putInt(key, h).apply(); build() }, cur, 0, false).show()
+    }
+
+    private fun resetSettings() {
+        AlertDialog.Builder(this)
+            .setTitle("إعادة ضبط الإعدادات؟")
+            .setMessage("كل الخيارات ترجع للافتراضي. مدينتك وصورة الخلفية تبقى.")
+            .setPositiveButton("إعادة ضبط") { _, _ ->
+                val e = p().edit()
+                listOf(
+                    "rain_style", "tod", "dim", "dust_on", "lightning", "saver", "sound", "snd_vol",
+                    "quiet_on", "quiet_from", "quiet_to", "wunit", "unit", "home"
+                ).forEach { e.remove(it) }
+                e.putString("last", "").apply()
+                build()
+                toast("تمت إعادة الضبط")
+            }
+            .setNegativeButton("إلغاء", null)
+            .show()
     }
 
     private fun section(title: String, rows: List<View>) {
@@ -152,7 +222,7 @@ class SettingsActivity : Activity() {
             })
         }
         val k = Fx.intensity(this)
-        rows.add(row("غزارة المطر", "تتبع الطقس الحقيقي تلقائياً: كل ما زاد المطر زادت كثافته بالخلفية. آخر قراءة: " +
+        rows.add(row("غزارة المطر", "تتبع الطقس الحقيقي. آخر قراءة: " +
             Fx.levelName(k) + " (" + Math.round(k * 100) + "%)", null))
         return rows
     }
@@ -184,19 +254,27 @@ class SettingsActivity : Activity() {
             }
         ))
 
+        val todOn = Fx.todOn(this)
         section("✨  المؤثرات", styleRows() + listOf(
-            switchRow("تدرّج الوقت", "الخلفية تغمق بالليل وتتلوّن عند الفجر والغروب حسب شروق وغروب مدينتك", Fx.todOn(this)) { v ->
+            switchRow("تدرّج الوقت", "تغمق بالليل وتتلوّن عند الفجر والغروب", todOn) { v ->
                 Fx.setTodOn(this, v)
-            }
+                build()
+            },
+            dimIf(!todOn, sliderRow("قوة التعتيم الليلي", "", Fx.dim(this)) { Fx.setDim(this, it) }),
+            switchRow("الغبار", "يظهر لما يكون الغبار عالي بمدينتك", Fx.dustOn(this)) { v -> Fx.setFlag(this, "dust_on", v) },
+            switchRow("البرق", "وميض وصاعقة بالعاصفة الرعدية", Fx.lightningOn(this)) { v -> Fx.setFlag(this, "lightning", v) },
+            switchRow("توفير البطارية", "نصف الجسيمات و15 إطار بالثانية بالخلفية المتحركة", Fx.saverOn(this)) { v -> Fx.setFlag(this, "saver", v) }
         ))
 
+        val live = Core.isLive(this)
         section("⚡  التشغيل", listOf(
-            switchRow("خلفية متحركة", "للقفل فقط: اختر «شاشة القفل» عند التعيين", Core.isLive(this)) { on ->
+            switchRow("خلفية متحركة", "للقفل فقط: اختر «شاشة القفل» عند التعيين", live) { on ->
                 if (on) enableLive() else disableLive()
+                build()
             },
-            switchRow("تطبيق على الشاشة الرئيسية أيضاً", "للخلفية الثابتة فقط", p().getBoolean("home", false)) { v ->
+            dimIf(live, switchRow("تطبيق على الشاشة الرئيسية أيضاً", "للخلفية الثابتة فقط", p().getBoolean("home", false)) { v ->
                 p().edit().putBoolean("home", v).apply()
-            },
+            }),
             switchRow("تحديث تلقائي حسب الطقس", "كل 15 دقيقة تقريباً", p().getBoolean("auto", false)) { v ->
                 Core.setAuto(this, v)
                 toast(if (v) "تم تفعيل التحديث التلقائي" else "تم إيقاف التحديث التلقائي")
@@ -206,28 +284,45 @@ class SettingsActivity : Activity() {
 
         section("🧪  تجربة الحالات", listOf(chips()))
 
+        val alertOn = Alerts.isOn(this)
+        val quiet = Alerts.quietOn(this)
         section("🔔  الصوت والتنبيه", listOf(
-            switchRow("صوت المطر", "داخل التطبيق فقط، ويقوى كل ما زادت الغزارة", RainSound.enabled(this)) { v ->
+            switchRow("صوت المطر", "داخل التطبيق فقط", RainSound.enabled(this)) { v ->
                 RainSound.setEnabled(this, v)
+                build()
             },
-            switchRow("تنبيه قبل المطر", "إشعار قبل ما يبدأ المطر بساعة أو ساعتين (يفحص كل 15 دقيقة تقريباً)", Alerts.isOn(this)) { v ->
+            dimIf(!RainSound.enabled(this), sliderRow("مستوى الصوت", "للمطر والرعد", RainSound.volume(this)) { RainSound.setVolume(this, it) }),
+            switchRow("تنبيه قبل المطر", "إشعار قبله بساعة أو ساعتين", alertOn) { v ->
                 setAlert(v)
+                build()
             },
+            dimIf(!alertOn, switchRow("ساعات الهدوء", "بدون إشعارات خلال هذه الفترة", quiet) { v ->
+                p().edit().putBoolean("quiet_on", v).apply()
+                build()
+            }),
+            dimIf(!alertOn || !quiet, row("من الساعة", hourLabel(Alerts.quietFrom(this))) { pickHour("quiet_from", 23) }),
+            dimIf(!alertOn || !quiet, row("إلى الساعة", hourLabel(Alerts.quietTo(this))) { pickHour("quiet_to", 7) }),
             row("جرّب الإشعار", "يرسل إشعار تجريبي الآن") { testAlert() }
         ))
 
         val celsius = p().getString("unit", "c") != "f"
+        val ms = p().getString("wunit", "kmh") == "ms"
         section("📍  الموقع والوحدات", listOf(
             row("المدينة", Core.city(this)) { CityPicker.show(this) { build() } },
             row("وحدة الحرارة", if (celsius) "مئوية (°C) — اضغط للتغيير" else "فهرنهايت (°F) — اضغط للتغيير") {
                 p().edit().putString("unit", if (celsius) "f" else "c").apply()
+                build()
+            },
+            row("وحدة الريح", if (ms) "متر/ثانية (م/ث) — اضغط للتغيير" else "كم/ساعة (كم/س) — اضغط للتغيير") {
+                p().edit().putString("wunit", if (ms) "kmh" else "ms").apply()
                 build()
             }
         ))
 
         val ver = try { packageManager.getPackageInfo(packageName, 0).versionName } catch (e: Exception) { "" }
         section("ℹ️  حول التطبيق", listOf(
-            row("البحث عن تحديث", "الإصدار الحالي: $ver") { updateApp() }
+            row("البحث عن تحديث", "الإصدار الحالي: $ver") { updateApp() },
+            row("إعادة ضبط الإعدادات", "يرجّع الخيارات للافتراضي") { resetSettings() }
         ))
         box.addView(Ui.text(this, "بيانات الطقس من Open-Meteo", 12f, muted).apply { gravity = Gravity.CENTER }, lp(24))
     }

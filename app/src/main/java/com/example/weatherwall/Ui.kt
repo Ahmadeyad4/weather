@@ -46,6 +46,11 @@ object Ui {
         return "‎$n°"
     }
 
+    /** Wind speed in the chosen unit (km/h or m/s). */
+    fun wind(c: Context, kmh: Double): String =
+        if (Core.prefs(c).getString("wunit", "kmh") == "ms") "‎" + Math.round(kmh / 3.6) + " م/ث"
+        else "‎" + Math.round(kmh) + " كم/س"
+
     fun press(v: View, f: () -> Unit) {
         v.isClickable = true
         v.setOnClickListener { f() }

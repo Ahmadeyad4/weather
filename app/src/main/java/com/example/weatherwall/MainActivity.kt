@@ -133,6 +133,8 @@ class MainActivity : Activity() {
 
     private fun render(f: Forecast?, msg: String?, retry: Boolean = false) {
         shown = f
+        bg.fx.lightning = Fx.lightningOn(this)
+        bg.fx.lite = Fx.saverOn(this)
         content.removeAllViews()
         headerBox.removeAllViews()
         hoursBox.removeAllViews()
@@ -357,7 +359,7 @@ class MainActivity : Activity() {
         val w = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
         stats.addView(stat(Ui.temp(this, f.feels), "الإحساس"), w)
         stats.addView(stat("‎" + f.humidity + "%", "الرطوبة"), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        stats.addView(stat("‎" + Math.round(f.wind) + " كم/س", "الرياح"), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        stats.addView(stat(Ui.wind(this, f.wind), "الرياح"), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         content.addView(stats, lp(22))
 
         f.hours.forEachIndexed { i, h ->

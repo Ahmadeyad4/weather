@@ -108,6 +108,25 @@ object Fx {
 
     fun intensity(c: Context): Float = Core.prefs(c).getFloat("intensity", 0.5f)
 
+    // ---------------------------------------------------------------- switches
+
+    fun flag(c: Context, key: String, def: Boolean) = Core.prefs(c).getBoolean(key, def)
+
+    /** Changing a look setting clears "last" so the still wallpaper is redrawn on the next update. */
+    fun setFlag(c: Context, key: String, on: Boolean) = Core.prefs(c).edit().putBoolean(key, on).putString("last", "").apply()
+
+    fun dustOn(c: Context) = flag(c, "dust_on", true)
+    fun lightningOn(c: Context) = flag(c, "lightning", true)
+    /** Battery saver: half the particles and 15 frames per second in the live wallpaper. */
+    fun saverOn(c: Context) = flag(c, "saver", false)
+
+    /** Strength of the night darkening, 0..1 (0.5 = default). */
+    fun dim(c: Context) = Core.prefs(c).getFloat("dim", 0.5f)
+
+    fun setDim(c: Context, v: Float) = Core.prefs(c).edit().putFloat("dim", v).putString("last", "").apply()
+
+    private fun scaled(c: Context, t: Tint) = Tint(t.dark * (0.4f + 1.2f * dim(c)), t.warm, t.dawn)
+
     // ---------------------------------------------------------------- dust
 
     /** Dust becomes the weather condition from this level up (about 100 µg/m³). */
@@ -144,7 +163,7 @@ object Fx {
     /** The condition to draw: dust replaces clear/fog when there is enough dust in the air (rain, snow and storm win). */
     fun condFor(c: Context, code: Int): String {
         val m = Core.map(code)
-        return if ((m == "clear" || m == "fog") && dust01(c) >= DUST_MIN) "dust" else m
+        return if ((m == "clear" || m == "fog") && dustOn(c) && dust01(c) >= DUST_MIN) "dust" else m
     }
 
     /** Strength to draw for [cond]: dust level for dust (a medium one when only previewing), rain intensity otherwise. */
@@ -201,15 +220,15 @@ object Fx {
         val now = System.currentTimeMillis()
         val off = if (p.contains("utc_off")) p.getInt("utc_off", 0) else java.util.TimeZone.getDefault().getOffset(now) / 1000
         val m = (((now / 1000 + off) % 86400 + 86400) % 86400 / 60).toInt()
-        return tintAt(m, p.getInt("sunrise", 390), p.getInt("sunset", 1050))
+        return scaled(c, tintAt(m, p.getInt("sunrise", 390), p.getInt("sunset", 1050)))
     }
 
     /** For the preview: a fixed moment of the day, or the real one for "auto". */
     fun tintFor(c: Context, mode: String): Tint = when (mode) {
-        "dawn" -> Tint(0.35f, 1f, true)
+        "dawn" -> scaled(c, Tint(0.35f, 1f, true))
         "day" -> Tint(0f, 0f, true)
-        "dusk" -> Tint(0.3f, 1f, false)
-        "night" -> Tint(1f, 0f, true)
+        "dusk" -> scaled(c, Tint(0.3f, 1f, false))
+        "night" -> scaled(c, Tint(1f, 0f, true))
         else -> timeTint(c)
     }
 
