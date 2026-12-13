@@ -194,6 +194,7 @@ object Core {
 
     /** Called by the main screen after a fresh forecast: keeps the wallpaper in sync. */
     fun onWeather(c: Context, code: Int, mm: Double = 0.0, windKmh: Double = Double.NaN, windDir: Double = Double.NaN) {
+        try { WeatherWidget.updateCached(c) } catch (e: Throwable) {}
         Fx.fetchDust(c)
         val cond = Fx.condFor(c, code)
         val p = prefs(c)
