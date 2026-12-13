@@ -18,8 +18,17 @@ object Ui {
 
     fun glass(c: Context) = card(c, Color.argb(48, 255, 255, 255))
 
-    fun sky(code: Int, day: Boolean): GradientDrawable {
-        val cols = when (code) {
+    /** Sky for each rain class: the heavier the rain, the darker and lower the sky. */
+    private fun rainSky(kind: Int, day: Boolean): IntArray = when (kind) {
+        1 -> if (day) intArrayOf(0xFF5A6B7F.toInt(), 0xFF9FB0C2.toInt()) else intArrayOf(0xFF1D2733.toInt(), 0xFF47566B.toInt())
+        2 -> if (day) intArrayOf(0xFF2F4259.toInt(), 0xFF5F7A99.toInt()) else intArrayOf(0xFF141E2E.toInt(), 0xFF33465F.toInt())
+        3 -> if (day) intArrayOf(0xFF1B2638.toInt(), 0xFF3A506B.toInt()) else intArrayOf(0xFF0C121E.toInt(), 0xFF22324A.toInt())
+        else -> intArrayOf(0xFF0A0D18.toInt(), 0xFF262A44.toInt())
+    }
+
+    fun sky(code: Int, day: Boolean, mm: Double = Double.NaN): GradientDrawable {
+        val rk = Weather.rainKind(code, mm)
+        val cols = if (rk > 0) rainSky(rk, day) else when (code) {
             0 -> if (day) intArrayOf(0xFF1E8BFF.toInt(), 0xFF6FC3FF.toInt()) else intArrayOf(0xFF070B1F.toInt(), 0xFF1D2D5C.toInt())
             1, 2, 3, 45, 48 -> if (day) intArrayOf(0xFF5F7390.toInt(), 0xFFA9B8C9.toInt()) else intArrayOf(0xFF1F2733.toInt(), 0xFF4A566A.toInt())
             in 51..67, in 80..82 -> intArrayOf(0xFF1B2A41.toInt(), 0xFF3D5A80.toInt())

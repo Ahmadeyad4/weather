@@ -250,6 +250,10 @@ object Fx {
         else -> timeTint(c)
     }
 
+    /** What the still wallpaper was drawn for: the condition plus the rain class, so it repaints when drizzle becomes heavy rain. */
+    fun key(c: Context, cond: String): String =
+        if (cond == "rain" || cond == "storm") cond + ":" + levelName(intensity(c)) else cond
+
     fun levelName(k: Float) = when {
         k < 0.26f -> "رذاذ"
         k < 0.68f -> "مطر"

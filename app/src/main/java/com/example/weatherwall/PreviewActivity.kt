@@ -33,6 +33,16 @@ class PreviewView(ctx: Context) : View(ctx) {
     /** When set (>= 0) and there is no picture, the weather gradient of this code is used instead of the demo scene. */
     var skyCode = -1
     var skyDay = true
+    var skyMm = Double.NaN
+
+    /** Changes the sky gradient (used when there is no picture) and redraws it only if something changed. */
+    fun setSky(code: Int, day: Boolean, mm: Double) {
+        val same = code == skyCode && day == skyDay && (mm == skyMm || (mm.isNaN() && skyMm.isNaN()))
+        skyCode = code
+        skyDay = day
+        skyMm = mm
+        if (!same && raw == null && sourceSet) fit()
+    }
 
     /** [src] is the user's picture, or null to use a demo scene / sky gradient. */
     fun setSource(src: Bitmap?) {
@@ -56,7 +66,7 @@ class PreviewView(ctx: Context) : View(ctx) {
         if (src == null) src = try {
             if (skyCode >= 0) {
                 val g = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
-                val d = Ui.sky(skyCode, skyDay)
+                val d = Ui.sky(skyCode, skyDay, skyMm)
                 d.setBounds(0, 0, width, height)
                 d.draw(Canvas(g))
                 g

@@ -121,7 +121,8 @@ class WeatherRenderer(private val dens: Float) {
 
     private var layers: Array<Layer> = emptyArray()
     private var slant = 0.2f
-    private var darkA = 60
+    private var gloomA = 0
+    private var beadScale = 1f
 
     // ripples
     private var nrp = 0
@@ -135,6 +136,21 @@ class WeatherRenderer(private val dens: Float) {
     private fun lerp(a: Float, b: Float, t: Float) = a + (b - a) * t
 
     private fun eff() = if (cond == "storm") maxOf(k, 0.6f) else k
+
+    /**
+     * Picks a value for the current rain class: [d] drizzle, [r] rain, [hv] heavy rain, [s] thunderstorm.
+     * Between classes it blends smoothly, so the look follows the level but each class stays clearly different.
+     */
+    private fun a(d: Float, r: Float, hv: Float, s: Float): Float {
+        if (stormOn) return s
+        val e = k
+        return when {
+            e <= 0.15f -> d
+            e <= 0.46f -> lerp(d, r, (e - 0.15f) / 0.31f)
+            e <= 0.84f -> lerp(r, hv, (e - 0.46f) / 0.38f)
+            else -> hv
+        }
+    }
 
     // ---------------------------------------------------------------- setup
 
@@ -210,6 +226,8 @@ class WeatherRenderer(private val dens: Float) {
         ripplesOn = rainy && style == "splash"
         flash = 0
         val e = eff()
+        gloomA = if (rainy) a(12f, 38f, 78f, 118f).toInt() else 0
+        beadScale = a(0.6f, 1f, 1.2f, 1.35f)
 
         val dustOn = cond == "dust"
         n = when (cond) {
@@ -238,9 +256,9 @@ class WeatherRenderer(private val dens: Float) {
 
     private fun initGlass(e: Float) {
         val gs = if (style == "mixed") 0.7f else 1f
-        nb = maxOf(12, (lerp(30f, 150f, e) * gs * q).toInt())
-        nr = maxOf(3, (lerp(4f, 20f, e) * gs * q).toInt())
-        gv = lerp(0.8f, 1.5f, e)
+        nb = maxOf(12, (a(26f, 80f, 150f, 210f) * gs * q).toInt())
+        nr = maxOf(2, (a(2f, 8f, 18f, 26f) * gs * q).toInt())
+        gv = a(0.55f, 1f, 1.6f, 2.1f)
         bx = FloatArray(nb); by = FloatArray(nb); br = FloatArray(nb)
         bage = FloatArray(nb); blife = FloatArray(nb)
         rx = FloatArray(nr); ry = FloatArray(nr); rr = FloatArray(nr)
@@ -251,28 +269,29 @@ class WeatherRenderer(private val dens: Float) {
     }
 
     private fun initStreaks(e: Float) {
-        val total = lerp(70f, 560f, e) * (if (style == "mixed") 0.65f else 1f) * q
+        val total = a(90f, 230f, 470f, 640f) * (if (style == "mixed") 0.65f else 1f) * q
         val share = floatArrayOf(0.25f, 0.35f, 0.40f)
         val spd = floatArrayOf(0.45f, 0.7f, 1f)
         val lens = floatArrayOf(0.45f, 0.7f, 1f)
         val alp = intArrayOf(70, 110, 150)
         val wid = floatArrayOf(0.5f, 0.75f, 1f)
-        val baseSpeed = lerp(16f, 32f, e) * dens
-        val baseLen = lerp(26f, 52f, e) * dens
+        val baseSpeed = a(11f, 19f, 30f, 38f) * dens
+        val baseLen = a(16f, 30f, 50f, 62f) * dens
+        val wScale = a(0.6f, 1f, 1.3f, 1.5f)
+        val aScale = a(0.55f, 1f, 1.15f, 1.25f)
         // tilt follows the real wind: stronger wind = more slanted rain, leaning the way the wind blows
         val mag = (0.05f + 0.07f * e + 0.5f * wind + (if (stormOn) 0.06f else 0f)).coerceAtMost(0.8f)
         slant = if (east > 0.15f) -mag else mag
-        darkA = lerp(35f, 105f, e).toInt()
         val reach = abs(slant) * h
         xMin = if (slant < 0f) -reach else 0f
         xRng = w + reach
         layers = Array(3) { i ->
             Layer(
                 maxOf(4, (total * share[i]).toInt()), baseSpeed * spd[i], baseLen * lens[i],
-                alp[i], dens * wid[i], xMin, xRng, h
+                (alp[i] * aScale).toInt().coerceIn(20, 255), dens * wid[i] * wScale, xMin, xRng, h
             )
         }
-        val ma = (e * e * 85f).toInt().coerceIn(0, 255)
+        val ma = a(34f, 28f, 80f, 105f).toInt().coerceIn(0, 255)
         mist.shader = LinearGradient(
             0f, h * 0.6f, 0f, h.toFloat(),
             Color.argb(0, 200, 215, 230), Color.argb(ma, 200, 215, 230), Shader.TileMode.CLAMP
@@ -280,17 +299,17 @@ class WeatherRenderer(private val dens: Float) {
     }
 
     private fun initRipples(e: Float) {
-        nrp = maxOf(4, (lerp(10f, 70f, e) * q).toInt())
+        nrp = maxOf(4, (a(6f, 30f, 70f, 100f) * q).toInt())
         kx = FloatArray(nrp); ky = FloatArray(nrp); kmax = FloatArray(nrp); klife = FloatArray(nrp)
         kage = FloatArray(nrp) { -1f }
-        spawnRate = lerp(0.15f, 3f, e)
+        spawnRate = a(0.1f, 0.8f, 2.4f, 3.6f)
     }
 
     private fun spawnBead(i: Int, initial: Boolean) {
         bx[i] = Random.nextFloat() * w
         by[i] = Random.nextFloat() * h
         val q = Random.nextFloat()
-        br[i] = (1.5f + q * q * 5.5f) * dens
+        br[i] = (1.5f + q * q * 5.5f) * dens * beadScale
         blife[i] = 300f + Random.nextFloat() * 600f
         bage[i] = if (initial) Random.nextFloat() * blife[i] else 0f
     }
@@ -298,7 +317,7 @@ class WeatherRenderer(private val dens: Float) {
     private fun spawnRunner(i: Int, initial: Boolean) {
         rx[i] = Random.nextFloat() * w
         ry[i] = Random.nextFloat() * h * (if (initial) 0.5f else 0.12f)
-        rr[i] = (5f + Random.nextFloat() * 5f) * dens
+        rr[i] = (5f + Random.nextFloat() * 5f) * dens * beadScale
         rs[i] = ry[i]
         rv[i] = 0f
         rt[i] = 0f
@@ -312,7 +331,7 @@ class WeatherRenderer(private val dens: Float) {
                 val depth = Random.nextFloat()
                 kx[i] = Random.nextFloat() * w
                 ky[i] = h * (0.72f + 0.26f * depth)
-                kmax[i] = lerp(10f, 34f, depth) * dens
+                kmax[i] = lerp(10f, 34f, depth) * dens * beadScale
                 klife[i] = 22f + depth * 10f
                 kage[i] = 0f
                 return
@@ -509,12 +528,8 @@ class WeatherRenderer(private val dens: Float) {
             "rain", "storm" -> {
                 if (glassOn && (b == null || fr == null)) return
                 paint.style = Paint.Style.FILL
-                if (stormOn) {
-                    paint.color = Color.argb(55, 0, 0, 0)
-                    cv.drawRect(0f, 0f, wf, hf, paint)
-                }
-                if (streaksOn) {
-                    paint.color = Color.argb(darkA, 10, 20, 40)
+                if (gloomA > 0) {
+                    paint.color = Color.argb(gloomA, 10, 20, 40)
                     cv.drawRect(0f, 0f, wf, hf, paint)
                 }
                 if (glassOn && b != null) glassPaint(cv, b)

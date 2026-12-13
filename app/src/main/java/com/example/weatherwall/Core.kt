@@ -201,7 +201,7 @@ object Core {
         Fx.save(c, code, mm)
         Fx.saveWind(c, windKmh, windDir)
         p.edit().putString("cond", cond).apply()
-        if (!isLive(c) && p.getBoolean("auto", false) && cond != p.getString("last", "")) apply(c, cond)
+        if (!isLive(c) && p.getBoolean("auto", false) && Fx.key(c, cond) != p.getString("last", "")) apply(c, cond)
     }
 
     /** Stores the condition for the live wallpaper and, in static mode, paints it as a still image. */
@@ -252,7 +252,7 @@ object Core {
     fun update(c: Context, force: Boolean): String? {
         val cond = try { fetch(c) } catch (e: Exception) { return null }
         prefs(c).edit().putString("cond", cond).apply()
-        if (!isLive(c) && (force || cond != prefs(c).getString("last", ""))) apply(c, cond)
+        if (!isLive(c) && (force || Fx.key(c, cond) != prefs(c).getString("last", ""))) apply(c, cond)
         return cond
     }
 
@@ -272,7 +272,7 @@ object Core {
             if (out !== base) out.recycle()
             base.recycle()
         }
-        p.edit().putString("last", cond).apply()
+        p.edit().putString("last", Fx.key(c, cond)).apply()
     }
 
     fun saveBase(c: Context, uri: Uri) {

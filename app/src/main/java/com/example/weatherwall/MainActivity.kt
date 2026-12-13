@@ -140,10 +140,9 @@ class MainActivity : Activity() {
         hoursBox.removeAllViews()
         daysBox.removeAllViews()
         if (f == null) sheet.visibility = View.GONE
-        window.setBackgroundDrawable(if (f != null) Ui.sky(f.code, f.isDay) else Ui.sky(0, true))
+        window.setBackgroundDrawable(if (f != null) Ui.sky(f.code, f.isDay, f.precip) else Ui.sky(0, true))
         if (f != null) {
-            bg.skyCode = f.code
-            bg.skyDay = f.isDay
+            bg.setSky(f.code, f.isDay, f.precip)
             curCond = Fx.condFor(this, f.code)
             curLevel = if (curCond == "dust") Fx.levelOf(this, curCond) else Fx.levelFor(this, f.code, f.precip)
             bg.fx.configure(curCond, Fx.style(this), curLevel, Fx.wind01Of(f.wind), Fx.eastOf(f.windDir))
