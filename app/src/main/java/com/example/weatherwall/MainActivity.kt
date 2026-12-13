@@ -4,8 +4,12 @@ import android.app.Activity
 import android.content.Intent
 import android.graphics.Color
 import android.os.Bundle
+import android.graphics.drawable.GradientDrawable
 import android.view.Gravity
+import android.view.MotionEvent
+import android.view.VelocityTracker
 import android.view.View
+import android.view.ViewConfiguration
 import android.view.ViewGroup
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -29,13 +33,28 @@ class MainActivity : Activity() {
     private var shown: Forecast? = null
     private var gen = 0
 
+    // fixed header + bottom sheet (hours sideways, days up/down) that is dragged up and down
+    private lateinit var headerBox: LinearLayout
+    private lateinit var sheet: LinearLayout
+    private lateinit var hoursScroll: HorizontalScrollView
+    private lateinit var hoursBox: LinearLayout
+    private lateinit var daysBox: LinearLayout
+    private var expanded = false
+    private var collapsedTy = 0f
+    private var sheetPlaced = false
+    private var dragging = false
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.decorView.layoutDirection = View.LAYOUT_DIRECTION_RTL
         window.statusBarColor = Color.TRANSPARENT
         content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(Ui.dp(this@MainActivity, 16), Ui.dp(this@MainActivity, 12), Ui.dp(this@MainActivity, 16), Ui.dp(this@MainActivity, 28))
+            setPadding(Ui.dp(this@MainActivity, 16), Ui.dp(this@MainActivity, 4), Ui.dp(this@MainActivity, 16), Ui.dp(this@MainActivity, 28))
+        }
+        headerBox = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(Ui.dp(this@MainActivity, 16), Ui.dp(this@MainActivity, 12), Ui.dp(this@MainActivity, 16), 0)
         }
         // animated weather behind the content: the user's wallpaper (or the sky gradient) with rain/snow/fog on it
         bg = PreviewView(this).apply { skyCode = 0; skyDay = true }
@@ -43,10 +62,14 @@ class MainActivity : Activity() {
         root.addView(bg, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         root.addView(View(this).apply { setBackgroundColor(Color.argb(55, 0, 0, 0)) },
             FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-        root.addView(ScrollView(this).apply {
+        val column = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        column.addView(headerBox, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        column.addView(ScrollView(this).apply {
             overScrollMode = View.OVER_SCROLL_NEVER
             addView(content)
-        }, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+        root.addView(column, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        buildSheet(root)
         setContentView(root)
         bg.setSource(null)
         Thread {
@@ -111,6 +134,10 @@ class MainActivity : Activity() {
     private fun render(f: Forecast?, msg: String?, retry: Boolean = false) {
         shown = f
         content.removeAllViews()
+        headerBox.removeAllViews()
+        hoursBox.removeAllViews()
+        daysBox.removeAllViews()
+        if (f == null) sheet.visibility = View.GONE
         window.setBackgroundDrawable(if (f != null) Ui.sky(f.code, f.isDay) else Ui.sky(0, true))
         if (f != null) {
             bg.skyCode = f.code
@@ -155,7 +182,7 @@ class MainActivity : Activity() {
         bar.addView(iconBtn("👁") { startActivity(Intent(this, PreviewActivity::class.java)) })
         bar.addView(iconBtn("⟳") { refresh(); Toast.makeText(this, "جارٍ التحديث...", Toast.LENGTH_SHORT).show() })
         bar.addView(iconBtn("⚙") { startActivity(Intent(this, SettingsActivity::class.java)) })
-        content.addView(bar, lp())
+        headerBox.addView(bar, lp())
     }
 
     private fun message(msg: String, retry: Boolean) {
@@ -175,15 +202,131 @@ class MainActivity : Activity() {
         content.addView(card, lp(60))
     }
 
-    private fun card(title: String): LinearLayout {
-        val c = LinearLayout(this).apply {
+    private fun dp(v: Int) = Ui.dp(this, v)
+
+    /** Bottom sheet: drag its top handle up to read the days, down to get back to the weather summary. */
+    private fun buildSheet(root: FrameLayout) {
+        val r = dp(26).toFloat()
+        sheet = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            background = Ui.glass(this@MainActivity)
-            setPadding(Ui.dp(this@MainActivity, 16), Ui.dp(this@MainActivity, 14), Ui.dp(this@MainActivity, 16), Ui.dp(this@MainActivity, 14))
+            background = GradientDrawable().apply {
+                setColor(Color.argb(238, 14, 20, 32))
+                cornerRadii = floatArrayOf(r, r, r, r, 0f, 0f, 0f, 0f)
+            }
+            elevation = dp(8).toFloat()
+            visibility = View.GONE
         }
-        c.addView(Ui.text(this, title, 14f).apply { alpha = 0.8f; setPadding(0, 0, 0, Ui.dp(this@MainActivity, 10)) })
-        content.addView(c, lp(14))
-        return c
+        val drag = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            setPadding(dp(16), dp(10), dp(16), dp(2))
+        }
+        drag.addView(View(this).apply { background = Ui.card(this@MainActivity, Color.argb(130, 255, 255, 255), 3) },
+            LinearLayout.LayoutParams(dp(44), dp(5)))
+        drag.addView(Ui.text(this, "الساعات القادمة", 14f).apply {
+            alpha = 0.8f
+            setPadding(0, dp(10), 0, dp(4))
+        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        sheet.addView(drag, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+
+        hoursBox = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        hoursScroll = HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            overScrollMode = View.OVER_SCROLL_NEVER
+            setPadding(dp(10), 0, dp(10), 0)
+            clipToPadding = false
+            addView(hoursBox)
+        }
+        sheet.addView(hoursScroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+
+        sheet.addView(Ui.text(this, "الأيام القادمة", 14f).apply {
+            alpha = 0.8f
+            setPadding(dp(16), dp(18), dp(16), dp(4))
+        })
+        daysBox = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), 0, dp(16), dp(28))
+        }
+        sheet.addView(ScrollView(this).apply {
+            overScrollMode = View.OVER_SCROLL_NEVER
+            addView(daysBox)
+        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+
+        root.addView(sheet, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(300), Gravity.BOTTOM))
+
+        // the sheet fills the screen below the fixed header when pulled all the way up
+        root.addOnLayoutChangeListener { _, _, t, _, b, _, _, _, _ ->
+            val want = (b - t) - headerBox.bottom
+            val lp = sheet.layoutParams
+            if (want > 0 && lp.height != want) {
+                lp.height = want
+                sheet.layoutParams = lp
+            }
+        }
+        // collapsed = only the handle and the hours row stay visible
+        sheet.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+            if (hoursScroll.height > 0 && sheet.height > 0) {
+                val ty = (sheet.height - hoursScroll.bottom - dp(14)).toFloat().coerceAtLeast(0f)
+                if (ty != collapsedTy || !sheetPlaced) {
+                    collapsedTy = ty
+                    sheetPlaced = true
+                    if (!dragging) sheet.translationY = if (expanded) 0f else collapsedTy
+                    content.setPadding(content.paddingLeft, content.paddingTop, content.paddingRight, (sheet.height - ty).toInt() + dp(8))
+                }
+            }
+        }
+
+        val slop = ViewConfiguration.get(this).scaledTouchSlop
+        var downY = 0f
+        var startTy = 0f
+        var moved = false
+        var vt: VelocityTracker? = null
+        drag.setOnTouchListener { _, e ->
+            when (e.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    downY = e.rawY
+                    startTy = sheet.translationY
+                    moved = false
+                    dragging = true
+                    vt?.recycle()
+                    vt = VelocityTracker.obtain().also { it.addMovement(e) }
+                    true
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    vt?.addMovement(e)
+                    val dy = e.rawY - downY
+                    if (Math.abs(dy) > slop) moved = true
+                    sheet.translationY = (startTy + dy).coerceIn(0f, collapsedTy)
+                    true
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    dragging = false
+                    vt?.addMovement(e)
+                    vt?.computeCurrentVelocity(1000)
+                    val vy = vt?.yVelocity ?: 0f
+                    vt?.recycle()
+                    vt = null
+                    val up = when {
+                        !moved -> !expanded
+                        Math.abs(vy) > 800f -> vy < 0f
+                        else -> sheet.translationY < collapsedTy / 2f
+                    }
+                    snapSheet(up)
+                    true
+                }
+                else -> false
+            }
+        }
+    }
+
+    private fun snapSheet(up: Boolean) {
+        expanded = up
+        sheet.animate().translationY(if (up) 0f else collapsedTy).setDuration(220).start()
+    }
+
+    @Suppress("DEPRECATION")
+    override fun onBackPressed() {
+        if (expanded) snapSheet(false) else super.onBackPressed()
     }
 
     private fun stat(value: String, label: String): LinearLayout =
@@ -196,7 +339,7 @@ class MainActivity : Activity() {
 
     private fun body(f: Forecast) {
         content.addView(Ui.text(this, (if (curCond == "dust") "🏜️" else Weather.emoji(f.code, f.isDay)), 64f).apply { gravity = Gravity.CENTER }, lp(16))
-        content.addView(Ui.text(this, Ui.temp(this, f.temp), 92f, light = true).apply { gravity = Gravity.CENTER }, lp())
+        content.addView(Ui.text(this, Ui.temp(this, f.temp), 84f, light = true).apply { gravity = Gravity.CENTER }, lp())
         content.addView(Ui.text(this, (if (curCond == "dust") Fx.dustName(curLevel) else Weather.label(f.code, f.isDay)), 22f, bold = true).apply { gravity = Gravity.CENTER }, lp())
         val today = f.days.firstOrNull()
         if (today != null) {
@@ -217,46 +360,36 @@ class MainActivity : Activity() {
         stats.addView(stat("‎" + Math.round(f.wind) + " كم/س", "الرياح"), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         content.addView(stats, lp(22))
 
-        if (f.hours.isNotEmpty()) {
-            val c = card("الساعات القادمة")
-            val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-            f.hours.forEachIndexed { i, h ->
-                val item = LinearLayout(this).apply {
-                    orientation = LinearLayout.VERTICAL
-                    gravity = Gravity.CENTER
-                    setPadding(Ui.dp(this@MainActivity, 8), 0, Ui.dp(this@MainActivity, 8), 0)
-                    addView(Ui.text(this@MainActivity, if (i == 0) "الآن" else "‎" + h.time.substring(11, 16), 13f).apply { alpha = 0.85f })
-                    addView(Ui.text(this@MainActivity, Weather.emoji(h.code, h.day), 24f).apply { setPadding(0, Ui.dp(this@MainActivity, 6), 0, Ui.dp(this@MainActivity, 6)) })
-                    addView(Ui.text(this@MainActivity, Ui.temp(this@MainActivity, h.temp), 16f, bold = true))
-                }
-                row.addView(item, LinearLayout.LayoutParams(Ui.dp(this, 62), ViewGroup.LayoutParams.WRAP_CONTENT))
+        f.hours.forEachIndexed { i, h ->
+            val item = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER
+                setPadding(dp(8), 0, dp(8), 0)
+                addView(Ui.text(this@MainActivity, if (i == 0) "الآن" else "‎" + h.time.substring(11, 16), 13f).apply { alpha = 0.85f })
+                addView(Ui.text(this@MainActivity, Weather.emoji(h.code, h.day), 24f).apply { setPadding(0, dp(6), 0, dp(6)) })
+                addView(Ui.text(this@MainActivity, Ui.temp(this@MainActivity, h.temp), 16f, bold = true))
             }
-            c.addView(HorizontalScrollView(this).apply {
-                isHorizontalScrollBarEnabled = false
-                addView(row)
-            })
+            hoursBox.addView(item, LinearLayout.LayoutParams(dp(62), ViewGroup.LayoutParams.WRAP_CONTENT))
         }
 
-        if (f.days.isNotEmpty()) {
-            val c = card("الأيام القادمة")
-            f.days.forEachIndexed { i, d ->
-                val name = if (i == 0) "اليوم"
-                else LocalDate.parse(d.date).dayOfWeek.getDisplayName(TextStyle.FULL, Locale("ar"))
-                val r = LinearLayout(this).apply {
-                    orientation = LinearLayout.HORIZONTAL
-                    gravity = Gravity.CENTER_VERTICAL
-                    setPadding(0, Ui.dp(this@MainActivity, 8), 0, Ui.dp(this@MainActivity, 8))
-                }
-                r.addView(Ui.text(this, name, 16f), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-                r.addView(Ui.text(this, Weather.emoji(d.code), 22f).apply { setPadding(Ui.dp(this@MainActivity, 8), 0, Ui.dp(this@MainActivity, 16), 0) })
-                r.addView(Ui.text(this, Ui.temp(this, d.max), 16f, bold = true))
-                r.addView(Ui.text(this, Ui.temp(this, d.min), 16f).apply {
-                    alpha = 0.65f
-                    setPadding(Ui.dp(this@MainActivity, 14), 0, 0, 0)
-                })
-                c.addView(r)
+        f.days.forEachIndexed { i, d ->
+            val name = if (i == 0) "اليوم"
+            else LocalDate.parse(d.date).dayOfWeek.getDisplayName(TextStyle.FULL, Locale("ar"))
+            val r = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(0, dp(10), 0, dp(10))
             }
+            r.addView(Ui.text(this, name, 16f), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            r.addView(Ui.text(this, Weather.emoji(d.code), 22f).apply { setPadding(dp(8), 0, dp(16), 0) })
+            r.addView(Ui.text(this, Ui.temp(this, d.max), 16f, bold = true))
+            r.addView(Ui.text(this, Ui.temp(this, d.min), 16f).apply {
+                alpha = 0.65f
+                setPadding(dp(14), 0, 0, 0)
+            })
+            daysBox.addView(r)
         }
+        sheet.visibility = if (f.hours.isNotEmpty() || f.days.isNotEmpty()) View.VISIBLE else View.GONE
 
         val t = Core.prefs(this).getLong("cache_time", 0L)
         if (t > 0) {
