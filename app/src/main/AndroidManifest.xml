@@ -29,6 +29,24 @@
         </provider>
         <activity android:name=".SettingsActivity" android:exported="false" />
         <activity android:name=".GalleryActivity" android:exported="false" />
+        <activity android:name=".OnlineGalleryActivity" android:exported="false" />
+        <activity
+            android:name=".ShareActivity"
+            android:exported="true"
+            android:label="اعتماد كخلفية للطقس"
+            android:excludeFromRecents="true"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="image/*" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+        </activity>
         <activity
             android:name=".PreviewActivity"
             android:exported="false"

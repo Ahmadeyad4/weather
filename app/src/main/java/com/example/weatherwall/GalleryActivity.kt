@@ -1,6 +1,7 @@
 package com.example.weatherwall
 
 import android.app.Activity
+import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.drawable.ColorDrawable
 import android.os.Bundle
@@ -46,6 +47,11 @@ class GalleryActivity : Activity() {
         })
         bar.addView(Ui.text(this, "معرض الخلفيات", 24f, bold = true))
         box.addView(bar)
+        box.addView(Ui.text(this, "🌐  صور من الإنترنت (Pexels)", 17f).apply {
+            background = Ui.card(this@GalleryActivity, 0xFF1B2330.toInt(), 16)
+            setPadding(Ui.dp(this@GalleryActivity, 16), Ui.dp(this@GalleryActivity, 14), Ui.dp(this@GalleryActivity, 16), Ui.dp(this@GalleryActivity, 14))
+            Ui.press(this) { startActivityForResult(Intent(this@GalleryActivity, OnlineGalleryActivity::class.java), 3) }
+        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = gap })
 
         val items = ArrayList<Item>()
         Scenes.list.forEach { items.add(Item("s", it.id, it.name)) }
@@ -93,6 +99,14 @@ class GalleryActivity : Activity() {
                 if (bmp != null) runOnUiThread { views[idx].setImageBitmap(bmp) }
             }
         }.start()
+    }
+
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == 3 && resultCode == RESULT_OK) {
+            setResult(RESULT_OK)
+            finish()
+        }
     }
 
     private fun choose(it: Item) {
