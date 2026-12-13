@@ -54,15 +54,48 @@
             android:screenOrientation="portrait"
             android:theme="@android:style/Theme.Material.NoActionBar.Fullscreen" />
         <receiver
-            android:name=".WeatherWidget"
+            android:name=".WeatherWidgetSmall"
             android:exported="true"
-            android:label="ويدجت الطقس">
+            android:label="الطقس · صغير 2×2">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>
             <meta-data
                 android:name="android.appwidget.provider"
-                android:resource="@xml/weather_widget_info" />
+                android:resource="@xml/widget_small_info" />
+        </receiver>
+        <receiver
+            android:name=".WeatherWidgetWide"
+            android:exported="true"
+            android:label="الطقس · شريط 4×1">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_wide_info" />
+        </receiver>
+        <receiver
+            android:name=".WeatherWidgetDetail"
+            android:exported="true"
+            android:label="الطقس · تفاصيل 4×2">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_detail_info" />
+        </receiver>
+        <receiver
+            android:name=".WeatherWidgetForecast"
+            android:exported="true"
+            android:label="الطقس · توقعات 4×4">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_forecast_info" />
         </receiver>
         <service
             android:name=".RainWallpaperService"
