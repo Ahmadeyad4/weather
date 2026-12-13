@@ -72,6 +72,26 @@ object Weather {
         return try { parse(s) } catch (e: Exception) { null }
     }
 
+    class Extra(val rain: Int, val uv: Double)
+
+    /** Rain chance for the current hour (-1 if unknown) and today's max UV (NaN if unknown), read from the saved forecast. */
+    fun extra(c: Context): Extra? {
+        val s = Core.prefs(c).getString("cache", null) ?: return null
+        return try {
+            val j = JSONObject(s)
+            val from = j.getJSONObject("current").getString("time").substring(0, 13) + ":00"
+            val h = j.getJSONObject("hourly")
+            val ht = h.getJSONArray("time")
+            val hp = h.optJSONArray("precipitation_probability")
+            var rain = -1
+            if (hp != null) for (i in 0 until ht.length()) {
+                if (ht.getString(i) >= from) { if (!hp.isNull(i)) rain = hp.getInt(i); break }
+            }
+            val ua = j.getJSONObject("daily").optJSONArray("uv_index_max")
+            Extra(rain, if (ua != null && !ua.isNull(0)) ua.getDouble(0) else Double.NaN)
+        } catch (e: Exception) { null }
+    }
+
     class Source(val id: String, val name: String, val desc: String)
 
     val sources = listOf(
@@ -95,8 +115,8 @@ object Weather {
     private fun fetchOm(model: String, lat: Float, lon: Float): String = get(
         "https://api.open-meteo.com/v1/forecast?latitude=$lat&longitude=$lon" +
             "&current=temperature_2m,apparent_temperature,relative_humidity_2m,weather_code,wind_speed_10m,is_day,precipitation,wind_direction_10m" +
-            "&hourly=temperature_2m,weather_code" +
-            "&daily=weather_code,temperature_2m_max,temperature_2m_min,sunrise,sunset" +
+            "&hourly=temperature_2m,weather_code,precipitation_probability" +
+            "&daily=weather_code,temperature_2m_max,temperature_2m_min,sunrise,sunset,uv_index_max" +
             "&timezone=auto&forecast_days=6" +
             (when (model) {
                 "ecmwf" -> "&models=ecmwf_ifs025"
