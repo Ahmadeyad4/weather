@@ -115,6 +115,18 @@ class FarmScene {
     private val flY = FloatArray(36)
     private val flC = IntArray(36)
 
+    private val rf2 = RectF()
+
+    // moon: phase 0 = new, 0.25 = first quarter, 0.5 = full, 0.75 = last quarter
+    private var moonF = 0.5f
+    private var south = false
+    private var moonX = 0f
+    private var moonY = 0f
+    private var moonA = 0f
+    private var moonK = 0f
+    private var moonR = 0f
+    private var moonLight = 0f
+
     private val winL = RectF()
     private val winR = RectF()
 
@@ -149,9 +161,28 @@ class FarmScene {
             8, 9, 10 -> 2
             else -> 3
         }
-        if (pr.getFloat("lat", Core.DEF_LAT) < 0f) s = (s + 2) % 4
+        south = pr.getFloat("lat", Core.DEF_LAT) < 0f
+        if (south) s = (s + 2) % 4
         season = s
+        val jd = now / 86400000.0 + 2440587.5
+        var age = (jd - 2451550.1) % 29.530588853
+        if (age < 0) age += 29.530588853
+        moonF = (age / 29.530588853).toFloat()
         derive()
+    }
+
+    /** The moon phase now: 0 new, 0.25 first quarter, 0.5 full, 0.75 last quarter. */
+    fun moonPhase(): Float = moonF
+
+    fun moonName(): String = when {
+        moonF < 0.03f || moonF > 0.97f -> "محاق"
+        moonF < 0.22f -> "هلال متزايد"
+        moonF < 0.28f -> "تربيع أول"
+        moonF < 0.47f -> "أحدب متزايد"
+        moonF < 0.53f -> "بدر"
+        moonF < 0.72f -> "أحدب متناقص"
+        moonF < 0.78f -> "تربيع أخير"
+        else -> "هلال متناقص"
     }
 
     fun setWeather(c: String, l: Float, w: Float) {
@@ -359,6 +390,7 @@ class FarmScene {
         H = h.toFloat()
         u = W / 360f
         if (W <= 0f || H <= 0f) return
+        moonState()
         sky(cv)
         celestial(cv)
         clouds(cv)
@@ -387,7 +419,8 @@ class FarmScene {
         }
         fence(cv)
 
-        if (dark > 0.02f) rect(cv, 0f, 0f, W, H, Color.argb((dark * 95f).toInt(), 8, 14, 42))
+        if (dark > 0.02f) rect(cv, 0f, 0f, W, H, Color.argb((dark * 95f * (1f - 0.3f * moonLight)).toInt(), 8, 14, 42))
+        if (moonLight > 0.05f) rect(cv, 0f, H * 0.5f, W, H, Color.argb((moonLight * 26f).toInt(), 150, 185, 255))
         lit(cv)
         smoke(cv)
         fireflies(cv)
@@ -405,7 +438,7 @@ class FarmScene {
         bot = mix(bot, mix(gBot, botN, dark * 0.8f), g)
         val hz = H * 0.62f
         for (i in 0 until 14) rect(cv, 0f, hz * i / 14f, W, hz * (i + 1) / 14f + 1f, mix(top, bot, i / 13f))
-        val sa = ((dark - 0.3f) / 0.5f).coerceIn(0f, 1f) * (1f - ov)
+        val sa = ((dark - 0.3f) / 0.5f).coerceIn(0f, 1f) * (1f - ov) * (1f - 0.65f * moonLight)
         if (sa > 0.02f) {
             for (i in 0 until 45) {
                 val tw = 0.6f + 0.4f * sin(clock * 2f + i * 1.7f)
@@ -433,18 +466,59 @@ class FarmScene {
             circ(cv, x, y, 27f * u, Color.argb(a / 5, 255, 232, 150))
             circ(cv, x, y, 16f * u, Color.argb(a, 255, 238, 150))
         }
-        if (dark > 0.3f) {
-            val m = if (minute >= sunset) minute - sunset else minute + 1440 - sunset
-            val nl = max(1, 1440 - (sunset - sunrise))
-            val q = (m.toFloat() / nl).coerceIn(0.08f, 0.92f)
-            val x = W * (0.12f + 0.76f * q)
-            val y = H * (0.40f - 0.28f * sin(q * 3.1416f))
-            val a = (((dark - 0.3f) / 0.4f).coerceIn(0f, 1f) * (1f - ov * 0.8f) * 255f).toInt()
-            circ(cv, x, y, 30f * u, Color.argb(a / 8, 220, 230, 255))
-            circ(cv, x, y, 13f * u, Color.argb(a, 240, 240, 218))
-            circ(cv, x - 4f * u, y - 2f * u, 2.4f * u, Color.argb(a / 4, 150, 150, 140))
-            circ(cv, x + 4f * u, y + 3f * u, 1.8f * u, Color.argb(a / 4, 150, 150, 140))
+        if (moonA > 0.02f) {
+            val a = (moonA * 255f).toInt()
+            val x = moonX
+            val y = moonY
+            val r = moonR
+            circ(cv, x, y, r * 2.4f, Color.argb((a * moonK * 0.12f).toInt(), 200, 215, 255))
+            circ(cv, x, y, r * 1.6f, Color.argb((a * moonK * 0.16f).toInt(), 220, 228, 255))
+            // the dark side, faintly lit by the earth
+            circ(cv, x, y, r, Color.argb((a * 0.28f).toInt(), 96, 108, 140))
+            val c = cos(moonF * 6.2832f)
+            val waxing = moonF < 0.5f
+            val flip = (!waxing) != south
+            val rc = max(abs(c) * r, 0.6f)
+            cv.save()
+            if (flip) cv.scale(-1f, 1f, x, y)
+            rf.set(x - r, y - r, x + r, y + r)
+            path.reset()
+            path.arcTo(rf, -90f, 180f, true)
+            rf2.set(x - rc, y - r, x + rc, y + r)
+            path.arcTo(rf2, 90f, if (c > 0f) -180f else 180f, false)
+            path.close()
+            fill(Color.argb(a, 244, 240, 214))
+            cv.drawPath(path, p)
+            cv.save()
+            cv.clipPath(path)
+            val mc = Color.argb((a * 0.22f).toInt(), 150, 150, 135)
+            circ(cv, x - 0.28f * r, y - 0.22f * r, 0.26f * r, mc)
+            circ(cv, x + 0.22f * r, y - 0.32f * r, 0.18f * r, mc)
+            circ(cv, x + 0.06f * r, y + 0.26f * r, 0.30f * r, mc)
+            circ(cv, x - 0.40f * r, y + 0.30f * r, 0.14f * r, mc)
+            circ(cv, x + 0.45f * r, y + 0.08f * r, 0.12f * r, mc)
+            cv.restore()
+            cv.restore()
         }
+    }
+
+    /** Where the moon is now, from its real phase: a full moon rises at sunset, a new moon travels with the sun. */
+    private fun moonState() {
+        val k = (1f - cos(moonF * 6.2832f)) / 2f
+        moonK = k
+        val noon = (sunrise + sunset) / 2f
+        var d = (minute - (noon + moonF * 1440f)) % 1440f
+        if (d >= 720f) d -= 1440f
+        if (d < -720f) d += 1440f
+        val ha = d / 1440f * 6.2832f
+        val hc = cos(ha)
+        moonX = W * (0.5f + 0.38f * sin(ha))
+        moonY = H * (0.44f - 0.30f * hc)
+        moonR = 13f * u * (1f + 0.3f * (1f - hc))
+        val fade = (hc * 3f).coerceIn(0f, 1f)
+        val vis = 0.35f + 0.65f * ((dark - 0.3f) / 0.4f).coerceIn(0f, 1f)
+        moonA = fade * vis * (1f - ov * 0.8f) * (k * 8f).coerceIn(0f, 1f)
+        moonLight = if (dark > 0.3f) k * moonA * ((dark - 0.3f) / 0.4f).coerceIn(0f, 1f) else 0f
     }
 
     private fun cloud(cv: Canvas, x: Float, y: Float, s: Float, c: Int) {
