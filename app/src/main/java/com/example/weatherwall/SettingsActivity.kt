@@ -134,6 +134,9 @@ class SettingsActivity : Activity() {
         ))
 
         section("خلفية القفل", listOf(
+            row("معرض الخلفيات", "اختر من خلفيات جاهزة داخل التطبيق") {
+                startActivityForResult(Intent(this, GalleryActivity::class.java), 2)
+            },
             row("صورة الخلفية",
                 if (Core.hasBase(this)) "جاهزة — اضغط لاختيار صورة أخرى" else "تلقائي: خلفية جهازك الحالية. اضغط لاختيار صورة أخرى") { pick() },
             row("استخدام خلفية الجهاز الحالية", "ياخذ الخلفية الموجودة الآن ويضيف عليها المؤثرات") {
@@ -189,6 +192,7 @@ class SettingsActivity : Activity() {
     @Deprecated("Deprecated in Java")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == 2 && resultCode == RESULT_OK) build()
         val uri = data?.data
         if (requestCode == 1 && resultCode == RESULT_OK && uri != null) {
             Thread {

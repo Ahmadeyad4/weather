@@ -27,6 +27,7 @@
                 android:resource="@xml/file_paths" />
         </provider>
         <activity android:name=".SettingsActivity" android:exported="false" />
+        <activity android:name=".GalleryActivity" android:exported="false" />
         <service
             android:name=".RainWallpaperService"
             android:exported="true"

@@ -158,6 +158,8 @@ object Core {
         writeBase(c, src)
     }
 
+    fun saveBitmap(c: Context, src: Bitmap) = writeBase(c, src)
+
     /** Scales/crops [src] to the screen size, stores it as the base image and recycles it. */
     private fun writeBase(c: Context, src: Bitmap) {
         val dm = c.resources.displayMetrics
