@@ -256,18 +256,86 @@ class PreviewActivity : Activity() {
         ).apply { setMargins(dp(12), 0, dp(12), dp(16)) })
 
         if (Fx.earthOn(this)) {
-            // nothing to test over the Earth: a tap flies in to the person's place
+            // over the Earth: choose the hour of the day and the shape of the globe; a tap flies in to the person's place
             panel.visibility = View.GONE
-            val hint = Ui.text(this, "🌍  اضغط على الكرة للتقريب إلى موقعك", 14f, bold = true).apply {
-                gravity = Gravity.CENTER
-                background = Ui.card(this@PreviewActivity, Color.argb(150, 8, 14, 26), 22)
-                setPadding(dp(18), dp(12), dp(18), dp(12))
+            val e = pv.fx.earth
+            val timeChips = LinkedHashMap<String, TextView>()
+            val viewChips = LinkedHashMap<String, TextView>()
+            var curTime = "auto"
+            var curView = Core.prefs(this).getInt("earth_view", 0).toString()
+            val hours = mapOf("dawn" to 6.5f, "day" to 12f, "dusk" to 17.5f, "night" to 0f)
+            val grey = 0xFF9AA7B8.toInt()
+            val timeText = Ui.text(this, "", 14f).apply { setPadding(0, dp(10), 0, 0) }
+            val seek = SeekBar(this).apply { max = 287 }
+            val hourText = { h: Float ->
+                val m = Math.round(h * 60f) % 1440
+                String.format("%02d:%02d", m / 60, m % 60)
             }
-            root.addView(hint, FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
-                Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
-            ).apply { bottomMargin = dp(40) })
-            hint.postDelayed({ hint.animate().alpha(0f).setDuration(700).start() }, 5000)
+            val repaint = {
+                timeChips.forEach { (k, v) -> v.background = Ui.card(this, if (k == curTime) on else off, 14) }
+                viewChips.forEach { (k, v) -> v.background = Ui.card(this, if (k == curView) on else off, 14) }
+            }
+            val pickTime = { k: String ->
+                curTime = k
+                val h = hours[k]
+                if (h == null) {
+                    e?.clearLocalHour()
+                    timeText.text = "الوقت: تلقائي (الوقت الحقيقي)"
+                } else {
+                    e?.setLocalHour(h)
+                    timeText.text = "الوقت عند موقعك: " + hourText(h)
+                    seek.progress = Math.round(h * 12f).coerceIn(0, 287)
+                }
+                repaint()
+            }
+            seek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(sb: SeekBar?, p: Int, fromUser: Boolean) {
+                    if (!fromUser) return
+                    val h = p / 12f
+                    curTime = "manual"
+                    e?.setLocalHour(h)
+                    timeText.text = "الوقت عند موقعك: " + hourText(h)
+                    repaint()
+                }
+
+                override fun onStartTrackingTouch(sb: SeekBar?) {}
+
+                override fun onStopTrackingTouch(sb: SeekBar?) {}
+            })
+
+            val earthPanel = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                background = Ui.card(this@PreviewActivity, Color.argb(215, 12, 18, 28), 22)
+                setPadding(dp(14), dp(14), dp(14), dp(12))
+            }
+            earthPanel.addView(Ui.text(this, "الوقت (للمعاينة فقط)", 12f, grey))
+            earthPanel.addView(chipRow(
+                listOf("auto" to "تلقائي", "dawn" to "🌅 فجر", "day" to "☀️ نهار", "dusk" to "🌇 غروب", "night" to "🌙 ليل"),
+                timeChips
+            ) { k -> pickTime(k) })
+            earthPanel.addView(timeText)
+            earthPanel.addView(seek)
+            earthPanel.addView(Ui.text(this, "شكل الكرة (يُحفظ)", 12f, grey).apply { setPadding(0, dp(10), 0, 0) })
+            earthPanel.addView(chipRow(listOf("0" to "كاملة", "1" to "الأفق", "2" to "مائلة"), viewChips) { k ->
+                curView = k
+                Core.prefs(this).edit().putInt("earth_view", k.toInt()).apply()
+                e?.sync(this)
+                repaint()
+            })
+            earthPanel.addView(Ui.text(this, "اضغط على الكرة للتقريب إلى موقعك. زر 🕐 بالأعلى يخفي الأزرار.", 11f, grey).apply {
+                setPadding(0, dp(6), 0, 0)
+            })
+            root.addView(earthPanel, FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM
+            ).apply { setMargins(dp(12), 0, dp(12), dp(16)) })
+            top.addView(Ui.text(this, "🕐", 24f).apply {
+                setPadding(dp(12), dp(6), dp(12), dp(6))
+                contentDescription = "إظهار أو إخفاء أزرار الوقت"
+                setOnClickListener {
+                    earthPanel.visibility = if (earthPanel.visibility == View.VISIBLE) View.GONE else View.VISIBLE
+                }
+            })
+            pickTime("auto")
         }
 
         setContentView(root)

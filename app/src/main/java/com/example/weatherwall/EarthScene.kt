@@ -1,6 +1,6 @@
 package com.example.weatherwall
 
-// earth-v3: thin halo, 3 stars, dim night side, bigger tilted globe
+// earth-v5 (time preview),  earth-v4 (finer, softer lights): thin halo, 3 stars, dim night side, bigger tilted globe
 
 import android.content.Context
 import android.graphics.Bitmap
@@ -115,6 +115,28 @@ class EarthScene {
 
     /** Shifts the sun's clock (milliseconds); 0 = real time. Lets a preview show another hour of the day. */
     var timeOffsetMs = 0L
+    private var forceReal = false
+
+    /** Preview: shows the sun as it is at the person's place when the local solar time is [h] (0..24). */
+    fun setLocalHour(h: Float) {
+        val cal = Calendar.getInstance(TimeZone.getTimeZone("UTC"))
+        cal.timeInMillis = System.currentTimeMillis()
+        val utc = cal.get(Calendar.HOUR_OF_DAY) + cal.get(Calendar.MINUTE) / 60.0 + cal.get(Calendar.SECOND) / 3600.0
+        var d = h - userLon / 15.0 - utc
+        d = ((d % 24.0) + 24.0) % 24.0
+        timeOffsetMs = (d * 3600000.0).toLong()
+        forceReal = true
+        sunAt = 0L
+        dirty = true
+    }
+
+    /** Preview: back to the real time. */
+    fun clearLocalHour() {
+        timeOffsetMs = 0L
+        forceReal = false
+        sunAt = 0L
+        dirty = true
+    }
 
     fun isZoomed() = zoomTarget > 0.5f
 
@@ -410,7 +432,7 @@ class EarthScene {
         var sxf = sx.toFloat()
         var syf = sy.toFloat()
         var szf = sz.toFloat()
-        if (fixedSun) {
+        if (fixedSun && !forceReal) {
             // the light always comes from the upper left, over the viewer's shoulder: a lit globe with a soft shadow on the far edge
             val ax = 0.80f * nx - 0.38f * ex + 0.46f * ux
             val ay = 0.80f * ny - 0.38f * ey + 0.46f * uy
@@ -506,10 +528,11 @@ class EarthScene {
                         tex(nt, u, v, nrgb)
                         nr = nrgb[0]
                     }
-                    val lights = ((nr - 0.17f) * 3.4f).coerceIn(0f, 1f) * 0.5f
+                    val lq = ((nr - 0.20f) * 3.0f).coerceIn(0f, 1f)
+                    val lights = lq * lq * 0.42f
                     val nrc = dr * 0.075f + 0.004f + lights
-                    val ngc = dg * 0.085f + 0.008f + lights * 0.62f
-                    val nbc = db * 0.150f + 0.022f + lights * 0.25f
+                    val ngc = dg * 0.085f + 0.008f + lights * 0.72f
+                    val nbc = db * 0.150f + 0.022f + lights * 0.40f
                     lr = nrc; lg = ngc; lb = nbc
                     cr = lr * (1f - dayF) + cr * dayF
                     cg = lg * (1f - dayF) + cg * dayF
