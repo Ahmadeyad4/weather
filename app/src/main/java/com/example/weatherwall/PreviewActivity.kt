@@ -28,7 +28,7 @@ class PreviewView(ctx: Context) : View(ctx) {
             it.sync(app)
             it.onSound = { k -> FarmSound.play(app, k) }
             it.onAmbient = { d, n, f -> FarmSound.ambient(app, d, n, f) }
-        }
+        } else if (Fx.earthOn(app)) r.earth = EarthScene().also { it.sync(app) }
     }
     private var raw: Bitmap? = null
     private var fitted: Bitmap? = null
@@ -140,13 +140,19 @@ class PreviewActivity : Activity() {
 
         cond = Core.prefs(this).getString("cond", "clear") ?: "clear"
         if (cond != "rain" && cond != "storm" && cond != "snow" && cond != "dust") cond = "rain"
+        // over the Earth the real weather is shown (clouds above the person's place), not a test one
+        if (Fx.earthOn(this)) cond = Core.prefs(this).getString("cond", "clear") ?: "clear"
         style = Fx.style(this)
         level = Fx.intensity(this)
         wind = Fx.wind01(this)
         east = Fx.windEast(this)
 
         pv = PreviewView(this)
-        pv.setOnClickListener { panel.visibility = if (panel.visibility == View.VISIBLE) View.GONE else View.VISIBLE }
+        pv.setOnClickListener {
+            val e = pv.fx.earth
+            if (e != null) e.toggleZoom()
+            else panel.visibility = if (panel.visibility == View.VISIBLE) View.GONE else View.VISIBLE
+        }
 
         val root = FrameLayout(this)
         root.addView(pv, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
@@ -248,6 +254,21 @@ class PreviewActivity : Activity() {
         root.addView(panel, FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM
         ).apply { setMargins(dp(12), 0, dp(12), dp(16)) })
+
+        if (Fx.earthOn(this)) {
+            // nothing to test over the Earth: a tap flies in to the person's place
+            panel.visibility = View.GONE
+            val hint = Ui.text(this, "🌍  اضغط على الكرة للتقريب إلى موقعك", 14f, bold = true).apply {
+                gravity = Gravity.CENTER
+                background = Ui.card(this@PreviewActivity, Color.argb(150, 8, 14, 26), 22)
+                setPadding(dp(18), dp(12), dp(18), dp(12))
+            }
+            root.addView(hint, FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
+            ).apply { bottomMargin = dp(40) })
+            hint.postDelayed({ hint.animate().alpha(0f).setDuration(700).start() }, 5000)
+        }
 
         setContentView(root)
         applyFx()

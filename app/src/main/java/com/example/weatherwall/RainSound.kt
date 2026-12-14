@@ -37,7 +37,7 @@ object RainSound {
     /** Starts, adjusts or stops the sound for the given condition and rain level (0..1). */
     fun update(c: Context, cond: String, level: Float) {
         FarmSound.update(c)
-        if (!enabled(c) || (cond != "rain" && cond != "storm")) {
+        if (!enabled(c) || Fx.earthOn(c) || (cond != "rain" && cond != "storm")) {
             stopRain()
             return
         }

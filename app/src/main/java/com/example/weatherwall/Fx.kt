@@ -138,6 +138,17 @@ object Fx {
     /** Battery saver: half the particles and 15 frames per second in the live wallpaper. */
     fun farmOn(c: Context) = flag(c, "farm_on", false)
 
+    /** The animated Earth-from-space wallpaper. */
+    fun earthOn(c: Context) = flag(c, "earth_on", false)
+
+    /** Picks one animated wallpaper: "farm" or "earth" (only one can be on). */
+    fun chooseLive(c: Context, which: String) {
+        Core.prefs(c).edit()
+            .putBoolean("farm_on", which == "farm")
+            .putBoolean("earth_on", which == "earth")
+            .putString("last", "").apply()
+    }
+
     fun saverOn(c: Context) = flag(c, "saver", false)
 
     /** Strength of the night darkening, 0..1 (0.5 = default). */

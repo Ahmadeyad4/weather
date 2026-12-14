@@ -2,10 +2,13 @@ package com.example.weatherwall
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.app.WallpaperManager
 import android.graphics.Canvas
+import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.service.wallpaper.WallpaperService
+import android.view.MotionEvent
 import android.view.SurfaceHolder
 import java.io.File
 import kotlin.math.abs
@@ -32,12 +35,54 @@ class RainWallpaperService : WallpaperService() {
         private val fx = WeatherRenderer(resources.displayMetrics.density)
         private val farmScene = FarmScene()
         private var farmOn = false
+        private val earthScene = EarthScene()
+        private var earthOn = false
+        private var downX = 0f
+        private var downY = 0f
+        private var downT = 0L
+        private var lastTap = 0L
 
         private val frame = object : Runnable {
             override fun run() {
                 drawFrame()
                 if (visible) handler.postDelayed(this, if (fx.lite) 66L else 33L)
             }
+        }
+
+        override fun onCreate(surfaceHolder: SurfaceHolder) {
+            super.onCreate(surfaceHolder)
+            setTouchEventsEnabled(true)
+        }
+
+        /** A tap on the Earth flies in to the person's place, another tap flies back out. */
+        private fun earthTap() {
+            val now = System.currentTimeMillis()
+            // some launchers send both a touch and a tap command for the same tap
+            if (!earthOn || now - lastTap < 450L) return
+            lastTap = now
+            earthScene.toggleZoom()
+        }
+
+        override fun onTouchEvent(event: MotionEvent) {
+            super.onTouchEvent(event)
+            if (!earthOn) return
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    downX = event.x
+                    downY = event.y
+                    downT = System.currentTimeMillis()
+                }
+                MotionEvent.ACTION_UP -> {
+                    val slop = 24f * resources.displayMetrics.density
+                    val quick = System.currentTimeMillis() - downT < 400L
+                    if (quick && abs(event.x - downX) < slop && abs(event.y - downY) < slop) earthTap()
+                }
+            }
+        }
+
+        override fun onCommand(action: String?, x: Int, y: Int, z: Int, extras: Bundle?, resultRequested: Boolean): Bundle? {
+            if (action == WallpaperManager.COMMAND_TAP) earthTap()
+            return super.onCommand(action, x, y, z, extras, resultRequested)
         }
 
         override fun onSurfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
@@ -64,6 +109,7 @@ class RainWallpaperService : WallpaperService() {
             base?.recycle()
             base = null
             fx.release()
+            earthScene.release()
             super.onSurfaceDestroyed(holder)
         }
 
@@ -89,11 +135,15 @@ class RainWallpaperService : WallpaperService() {
             fx.lite = Fx.saverOn(ctx)
             val fo = Fx.farmOn(ctx)
             if (fo) farmScene.sync(ctx)
+            val eo = Fx.earthOn(ctx)
+            if (eo) earthScene.sync(ctx) else if (earthOn) earthScene.release()
+            if (eo != earthOn || force) fx.earth = if (eo) earthScene else null
             if (fo != farmOn || force) fx.farm = if (fo) farmScene else null
             val wd = Fx.wind01(ctx)
             val ea = Fx.windEast(ctx)
-            if (force || fo != farmOn || c != cond || s != style || abs(k - level) > 0.04f || abs(wd - wind) > 0.06f || (ea > 0.15f) != (east > 0.15f)) {
+            if (force || fo != farmOn || eo != earthOn || c != cond || s != style || abs(k - level) > 0.04f || abs(wd - wind) > 0.06f || (ea > 0.15f) != (east > 0.15f)) {
                 farmOn = fo
+                earthOn = eo
                 cond = c
                 style = s
                 level = k

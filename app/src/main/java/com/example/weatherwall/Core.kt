@@ -314,7 +314,7 @@ object Core {
         File(c.filesDir, "base.jpg").outputStream().use { out.compress(Bitmap.CompressFormat.JPEG, 92, it) }
         src.recycle()
         out.recycle()
-        prefs(c).edit().putString("last", "").putBoolean("farm_on", false).apply()
+        prefs(c).edit().putString("last", "").putBoolean("farm_on", false).putBoolean("earth_on", false).apply()
     }
 
     /**

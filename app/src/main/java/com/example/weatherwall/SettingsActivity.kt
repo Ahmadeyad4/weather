@@ -147,7 +147,7 @@ class SettingsActivity : Activity() {
             .setPositiveButton("إعادة ضبط") { _, _ ->
                 val e = p().edit()
                 listOf(
-                    "rain_style", "tod", "dim", "dust_on", "lightning", "saver", "farm_on", "sound", "snd_vol",
+                    "rain_style", "tod", "dim", "dust_on", "lightning", "saver", "farm_on", "earth_on", "sound", "snd_vol",
                     "quiet_on", "quiet_from", "quiet_to", "wunit", "unit", "home", "src", "src_used"
                 ).forEach { e.remove(it) }
                 e.putString("last", "").apply()
@@ -312,7 +312,13 @@ class SettingsActivity : Activity() {
         topicRow("📍", "الموقع", Core.city(this) + (if (country.isNotEmpty()) "، $country" else ""), "location")
         topicRow("🌐", "مصدر الطقس", Weather.sourceLabel(Weather.source(this)), "source")
         topicRow("👁", "المعاينة", "شاهد الطقس على خلفيتك وجرّب الحالات", "preview")
-        topicRow("🖼️", "الخلفية", if (Core.hasBase(this)) "صورة جاهزة" else "تلقائي: خلفية الجهاز", "wallpaper")
+        topicRow("🖼️", "الخلفية",
+            when {
+                Fx.earthOn(this) -> "🌍 الكرة الأرضية (متحركة)"
+                Fx.farmOn(this) -> "🎬 مزرعة القصة (متحركة)"
+                Core.hasBase(this) -> "صورة جاهزة"
+                else -> "تلقائي: خلفية الجهاز"
+            }, "wallpaper")
         topicRow("✨", "المؤثرات", Fx.styleName(Fx.style(this)), "effects")
         topicRow("⚡", "التشغيل", run.joinToString(" · "), "run")
         topicRow("🔔", "الصوت والتنبيه", if (sound.isEmpty()) "مغلق" else sound.joinToString(" · "), "sound")
@@ -348,7 +354,7 @@ class SettingsActivity : Activity() {
             "wallpaper" -> {
                 header("الخلفية") { page = null; build(true) }
                 section("", listOf(
-                    row("معرض الخلفيات", "ثابتة ومتحركة (مزرعة القصة)") {
+                    row("معرض الخلفيات", "ثابتة ومتحركة (مزرعة القصة، الكرة الأرضية)") {
                         startActivityForResult(Intent(this, GalleryActivity::class.java), 2)
                     },
                     row("صورة الخلفية",
@@ -510,7 +516,7 @@ class SettingsActivity : Activity() {
         super.onActivityResult(requestCode, resultCode, data)
         if (requestCode == 2 && resultCode == RESULT_OK) {
             build()
-            if (data?.getBooleanExtra("farm", false) == true) startLive()
+            if (data?.getBooleanExtra("farm", false) == true || data?.getBooleanExtra("earth", false) == true) startLive()
         }
         val uri = data?.data
         if (requestCode == 1 && resultCode == RESULT_OK && uri != null) {

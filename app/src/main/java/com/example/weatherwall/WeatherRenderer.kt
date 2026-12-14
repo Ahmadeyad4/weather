@@ -67,6 +67,13 @@ class WeatherRenderer(private val dens: Float) {
             v?.setWeather(cond, k, wind)
         }
 
+    /** When set, the Earth seen from space is drawn instead of everything else (the weather shows in its clouds). */
+    var earth: EarthScene? = null
+        set(v) {
+            field = v
+            v?.setWeather(cond, k, wind)
+        }
+
     /** Battery saver: half the particles. */
     var lite = false
         set(v) {
@@ -209,12 +216,14 @@ class WeatherRenderer(private val dens: Float) {
         this.wind = wind01.coerceIn(0f, 1f)
         this.east = east.coerceIn(-1f, 1f)
         farm?.setWeather(cond, this.k, this.wind)
+        earth?.setWeather(cond, this.k, this.wind)
         reset()
     }
 
     fun release() {
         dropFrost()
         base = null
+        earth?.release()
     }
 
     /** Runs the simulation without drawing, so a still frame already has drops, trails and ripples. */
@@ -352,6 +361,11 @@ class WeatherRenderer(private val dens: Float) {
     // ---------------------------------------------------------------- simulation
 
     fun step() {
+        val em = earth
+        if (em != null) {
+            em.tick()
+            return
+        }
         farm?.tick()
         when (cond) {
             "rain", "storm" -> {
@@ -525,6 +539,11 @@ class WeatherRenderer(private val dens: Float) {
     }
 
     fun draw(cv: Canvas) {
+        val earthScene = earth
+        if (earthScene != null) {
+            earthScene.draw(cv, w, h)
+            return
+        }
         val b = base
         val wf = w.toFloat()
         val hf = h.toFloat()
