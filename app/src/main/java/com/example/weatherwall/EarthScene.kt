@@ -1,6 +1,6 @@
 package com.example.weatherwall
 
-// earth-v7 (static globe, original zoom), earth-v5 (time preview),  earth-v4 (finer, softer lights): thin halo, 3 stars, dim night side, bigger tilted globe
+// earth-v8 (slanted view like a phone's Earth wallpaper, livelier day colours, glowing air, soft glare), earth-v7 (static globe, original zoom), earth-v5 (time preview),  earth-v4 (finer, softer lights): thin halo, 3 stars, dim night side, bigger tilted globe
 
 import android.content.Context
 import android.graphics.Bitmap
@@ -287,6 +287,7 @@ class EarthScene {
     private val src = Rect()
     private val dst = Rect()
     private var haloR = -1f
+    private var haloCx = 0f
     private var haloCy = 0f
     private val haloPaint = Paint(Paint.ANTI_ALIAS_FLAG)
 
@@ -337,10 +338,12 @@ class EarthScene {
     private fun layout(w: Int, h: Int) {
         val u = min(w, h).toFloat()
         val e = ease(zoom)
-        val baseR = when (view) { 1 -> 1.15f; 2 -> 0.78f; else -> 0.47f }
-        val baseCy = when (view) { 1 -> 0.80f; 2 -> 0.64f; else -> 0.54f }
+        // the slanted view: a huge globe whose centre is below and a little beyond the right edge, so the edge slopes up
+        // to the right and its highest point sits a little above the middle of the screen (42% from the top)
+        val baseR = when (view) { 1 -> 1.15f; 2 -> 1.2f; else -> 0.47f }
+        val baseCy = when (view) { 1 -> 0.80f; 2 -> 0.42f + 1.2f * u / h; else -> 0.54f }
         camR = u * (baseR + (1.15f - baseR) * e)
-        camCx = w / 2f + (if (view == 2) w * 0.10f * (1f - e) else 0f)
+        camCx = w / 2f + (if (view == 2) w * 0.52f * (1f - e) else 0f)
         camCy = h * (baseCy + (0.80f - baseCy) * e)
         // the whole globe sways a little; zoomed in it holds still on the place
         val sway = 0f // the globe holds still
@@ -351,12 +354,33 @@ class EarthScene {
         val farLon: Double
         when (view) {
             1 -> { farLat = nearLat; farLon = userLon + 3.0 * sin(t * 0.05) * sway }
-            2 -> { farLat = 24.0 + 2.0 * sin(t * 0.048) * sway; farLon = 14.0 + 6.0 * sin(t * 0.06) * sway }
+            2 -> {
+                // turn the globe so that the person's place lands at 42% across and 62% down the screen
+                val r0 = u * 1.2f
+                val xs = ((w * 0.42f - w * 1.02f) / r0).toDouble()
+                val ys = (((h * 0.42f + r0) - h * 0.62f) / r0).toDouble()
+                val zz = sqrt(max(0.0, 1.0 - xs * xs - ys * ys))
+                val la = Math.toRadians(userLat)
+                val lo = Math.toRadians(userLon)
+                val rho = max(0.05, cos(la))
+                val lam = lo - asin((xs / rho).coerceIn(-1.0, 1.0))
+                val a = sqrt(max(0.0, rho * rho - xs * xs))
+                val b = sin(la)
+                val m = max(1e-6, Math.hypot(a, b))
+                val al = Math.atan2(a, b)
+                val ph = Math.acos((ys / m).coerceIn(-1.0, 1.0))
+                val c1 = ph - al
+                val c2 = -ph - al
+                val z1 = a * cos(c1) + b * sin(c1)
+                val z2 = a * cos(c2) + b * sin(c2)
+                farLat = Math.toDegrees(if (abs(z1 - zz) <= abs(z2 - zz)) c1 else c2)
+                farLon = Math.toDegrees(lam)
+            }
             else -> { farLat = userLat * 0.55 + 3.0 * sin(t * 0.048) * sway; farLon = userLon + 14.0 * sin(t * 0.07) * sway }
         }
         camLat = (farLat + (nearLat - farLat) * e).coerceIn(-85.0, 85.0)
         camLon = farLon + (userLon - farLon) * e
-        camRoll = (when (view) { 2 -> -0.42; 0 -> -0.30; else -> 0.0 }) * (1f - e)
+        camRoll = (when (view) { 0 -> -0.30; else -> 0.0 }) * (1f - e)
     }
 
     private fun tex(tx: Tex, u: Float, v: Float, out: FloatArray) {
@@ -497,22 +521,33 @@ class EarthScene {
                 val ndl = px * sxf + py * syf + pz * szf
                 val dayF = ss(-0.10f, 0.32f, ndl)
                 tex(d, u, v, rgb)
-                val dr = rgb[0]
-                val dg = rgb[1]
-                val db = rgb[2]
+                // a livelier, warmer picture of the day: a little brighter, more colour, land a touch warmer
+                val lum = (rgb[0] + rgb[1] + rgb[2]) * 0.3333f
+                val dr = ((lum + (rgb[0] - lum) * 1.25f) * 1.15f * 1.22f).coerceIn(0f, 1f)
+                val dg = ((lum + (rgb[1] - lum) * 1.25f) * 1.15f * 0.97f).coerceIn(0f, 1f)
+                val db = ((lum + (rgb[2] - lum) * 1.25f) * 1.15f).coerceIn(0f, 1f)
                 val lam = if (ndl > 0f) ndl else 0f
                 val sq = sqrt(lam)
-                val lit = 0.18f + 0.95f * sq
+                val lit = 0.30f + 0.95f * sq
 
                 // day side
                 var cr = dr * lit
                 var cg = dg * lit
                 var cb = db * lit
                 if (ndl > 0f) {
-                    val hd = px * hx + py * hy + pz * hz
-                    if (hd > 0.93f) {
-                        val ocean = ss(0f, 0.12f, db - dr - 0.02f) * (1f - ss(0.5f, 0.8f, dr))
-                        if (ocean > 0f) {
+                    val ocean = ss(-0.03f, 0.06f, db - dr) * (1f - ss(0.5f, 0.8f, dr))
+                    if (ocean > 0f) {
+                        // the sea is a lighter blue-green, like the air above it
+                        val ol = 0.40f * ocean * ss(0f, 0.3f, ndl)
+                        cr = cr * (1f - ol) + 0.10f * ol
+                        cg = cg * (1f - ol) + 0.42f * ol
+                        cb = cb * (1f - ol) + 0.62f * ol
+                        val hd = max(0f, px * hx + py * hy + pz * hz)
+                        // broad, soft white glare of the sun on the sea
+                        val h2 = hd * hd
+                        val br = h2 * h2 * ocean * 0.6f
+                        cr += br; cg += br; cb += br
+                        if (hd > 0.93f) {
                             var q = hd * hd
                             q *= q; q *= q; q *= q; q *= q // ^32
                             q *= q; q *= q; q *= q // ^256
@@ -576,16 +611,21 @@ class EarthScene {
                 // thin blue air along the edge, brighter on the sunny side
                 val fr = (1f - z)
                 val sunSide = ss(-0.5f, 0.5f, ndl) * 0.8f + 0.2f
-                val air = fr * fr * fr * 0.95f * sunSide
+                val air = fr * fr * fr * 1.3f * sunSide
                 cr += 0.30f * air
                 cg += 0.55f * air
                 cb += 1.00f * air
                 // a thin, bright cyan-white rim right at the edge
                 val f3 = fr * fr * fr
-                val rim = f3 * f3 * fr * fr * 1.2f * sunSide
+                val rim = f3 * f3 * fr * fr * 2.2f * sunSide
                 cr += 0.55f * rim
                 cg += 0.80f * rim
                 cb += 1.00f * rim
+                // light blue haze inside the edge, as the air looks when seen at a slant
+                val hz = (0.9f * fr * sqrt(fr) * sunSide).coerceAtMost(0.85f)
+                cr = cr * (1f - hz) + 0.50f * hz
+                cg = cg * (1f - hz) + 0.80f * hz
+                cb = cb * (1f - hz) + 1.00f * hz
 
                 val ri = (cr * 255f).toInt().coerceIn(0, 255)
                 val gi = (cg * 255f).toInt().coerceIn(0, 255)
@@ -629,14 +669,15 @@ class EarthScene {
         val R = camR
 
         // glow of the air around the globe
-        if (abs(R - haloR) > 0.5f || abs(camCy - haloCy) > 0.5f) {
+        if (abs(R - haloR) > 0.5f || abs(camCy - haloCy) > 0.5f || abs(camCx - haloCx) > 0.5f) {
             haloR = R
+            haloCx = camCx
             haloCy = camCy
             val big = R * 1.10f
             haloPaint.shader = RadialGradient(
                 camCx, camCy, big,
-                intArrayOf(0x00000000, 0x00000000, Color.argb(150, 120, 200, 255), Color.argb(46, 70, 140, 255), Color.argb(10, 50, 100, 255), 0x00000000),
-                floatArrayOf(0f, 0.86f, 0.909f, 0.955f, 0.985f, 1f), Shader.TileMode.CLAMP
+                intArrayOf(0x00000000, 0x00000000, Color.argb(190, 120, 200, 255), Color.argb(80, 70, 140, 255), Color.argb(22, 50, 100, 255), 0x00000000),
+                floatArrayOf(0f, 0.84f, 0.905f, 0.943f, 0.977f, 1f), Shader.TileMode.CLAMP
             )
         }
         cv.drawCircle(camCx, camCy, R * 1.10f, haloPaint)
