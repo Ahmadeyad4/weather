@@ -82,6 +82,7 @@ class EarthScene {
     private var userLat = Core.DEF_LAT.toDouble()
     private var userLon = Core.DEF_LON.toDouble()
     private var lite = false
+    private var fixedSun = false
 
     /** 0 = whole globe, 1 = horizon (huge globe, curved edge on top), 2 = tilted close view of Europe and Africa at night. */
     private var view = 0
@@ -146,6 +147,11 @@ class EarthScene {
         val vw = p.getInt("earth_view", 0).coerceIn(0, 2)
         if (vw != view) {
             view = vw
+            dirty = true
+        }
+        val fs = p.getBoolean("earth_fixed", false)
+        if (fs != fixedSun) {
+            fixedSun = fs
             dirty = true
         }
         val l = Fx.saverOn(c)
@@ -262,21 +268,20 @@ class EarthScene {
         space?.recycle()
         val b = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         val cv = Canvas(b)
-        cv.drawColor(Color.rgb(2, 3, 9))
-        val r = Random(7)
+        cv.drawColor(Color.rgb(1, 2, 5))
         val p = Paint(Paint.ANTI_ALIAS_FLAG)
         val dens = w / 540f
-        val n = (w * h / 3600).coerceIn(80, 700)
-        for (i in 0 until n) {
-            val b3 = r.nextFloat()
-            val br = b3 * b3 * b3
-            p.color = Color.argb((60 + 195 * br).toInt(), 255, (235 + 20 * r.nextFloat()).toInt(), 255)
-            cv.drawCircle(r.nextFloat() * w, r.nextFloat() * h, (0.5f + 1.3f * br) * dens, p)
+        // only three small, calm stars: the Earth is the whole picture
+        val sx3 = floatArrayOf(0.13f, 0.87f, 0.79f)
+        val sy3 = floatArrayOf(0.30f, 0.22f, 0.92f)
+        val sa = intArrayOf(150, 190, 120)
+        for (k in 0..2) {
+            p.color = Color.argb(sa[k], 255, 250, 255)
+            cv.drawCircle(sx3[k] * w, sy3[k] * h, 1.1f * dens, p)
         }
-        // a few that twinkle
-        starX = FloatArray(28) { r.nextFloat() * w }
-        starY = FloatArray(28) { r.nextFloat() * h }
-        starS = FloatArray(28) { r.nextFloat() * 6.28f }
+        starX = FloatArray(0)
+        starY = FloatArray(0)
+        starS = FloatArray(0)
         space = b
         spaceW = w
         spaceH = h
@@ -305,8 +310,8 @@ class EarthScene {
     private fun layout(w: Int, h: Int) {
         val u = min(w, h).toFloat()
         val e = ease(zoom)
-        val baseR = when (view) { 1 -> 1.15f; 2 -> 0.78f; else -> 0.44f }
-        val baseCy = when (view) { 1 -> 0.80f; 2 -> 0.64f; else -> 0.52f }
+        val baseR = when (view) { 1 -> 1.15f; 2 -> 0.78f; else -> 0.47f }
+        val baseCy = when (view) { 1 -> 0.80f; 2 -> 0.64f; else -> 0.54f }
         camR = u * (baseR + (1.15f - baseR) * e)
         camCx = w / 2f + (if (view == 2) w * 0.10f * (1f - e) else 0f)
         camCy = h * (baseCy + (0.80f - baseCy) * e)
@@ -324,7 +329,7 @@ class EarthScene {
         }
         camLat = (farLat + (nearLat - farLat) * e).coerceIn(-85.0, 85.0)
         camLon = farLon + (userLon - farLon) * e
-        camRoll = (if (view == 2) -0.42 else 0.0) * (1f - e)
+        camRoll = (when (view) { 2 -> -0.42; 0 -> -0.30; else -> 0.0 }) * (1f - e)
     }
 
     private fun tex(tx: Tex, u: Float, v: Float, out: FloatArray) {
@@ -400,9 +405,17 @@ class EarthScene {
         val ux = (-sin(p0) * cos(l0)).toFloat()
         val uy = (-sin(p0) * sin(l0)).toFloat()
         val uz = cos(p0).toFloat()
-        val sxf = sx.toFloat()
-        val syf = sy.toFloat()
-        val szf = sz.toFloat()
+        var sxf = sx.toFloat()
+        var syf = sy.toFloat()
+        var szf = sz.toFloat()
+        if (fixedSun) {
+            // the light always comes from the upper left, over the viewer's shoulder: a lit globe with a soft shadow on the far edge
+            val ax = 0.80f * nx - 0.38f * ex + 0.46f * ux
+            val ay = 0.80f * ny - 0.38f * ey + 0.46f * uy
+            val az = 0.46f * uz + 0.80f * nz
+            val al = sqrt(ax * ax + ay * ay + az * az)
+            sxf = ax / al; syf = ay / al; szf = az / al
+        }
         // half way between the sun and the viewer, for the sun's glint on the sea
         var hx = sxf + nx
         var hy = syf + ny
@@ -491,10 +504,10 @@ class EarthScene {
                         tex(nt, u, v, nrgb)
                         nr = nrgb[0]
                     }
-                    val lights = ((nr - 0.07f) * 4.5f).coerceIn(0f, 1f) * 1.7f
-                    val nrc = dr * 0.030f + 0.003f + lights
-                    val ngc = dg * 0.045f + 0.006f + lights * 0.60f
-                    val nbc = db * 0.085f + 0.016f + lights * 0.20f
+                    val lights = ((nr - 0.17f) * 3.4f).coerceIn(0f, 1f) * 0.5f
+                    val nrc = dr * 0.075f + 0.004f + lights
+                    val ngc = dg * 0.085f + 0.008f + lights * 0.62f
+                    val nbc = db * 0.150f + 0.022f + lights * 0.25f
                     lr = nrc; lg = ngc; lb = nbc
                     cr = lr * (1f - dayF) + cr * dayF
                     cg = lg * (1f - dayF) + cg * dayF
@@ -523,9 +536,9 @@ class EarthScene {
                     if (ca > 0.01f) {
                         val cl = (0.12f + 1.1f * sq).coerceAtMost(1.15f)
                         val k = ca * 0.92f
-                        val tr = cl * dayF + 0.05f * (1f - dayF) + tw * 1.0f
-                        val tg = cl * dayF + 0.07f * (1f - dayF) + tw * 0.5f
-                        val tb = cl * dayF + 0.12f * (1f - dayF) + tw * 0.25f
+                        val tr = cl * dayF + 0.10f * (1f - dayF) + tw * 1.0f
+                        val tg = cl * dayF + 0.12f * (1f - dayF) + tw * 0.5f
+                        val tb = cl * dayF + 0.19f * (1f - dayF) + tw * 0.25f
                         cr = cr * (1f - k) + tr * k
                         cg = cg * (1f - k) + tg * k
                         cb = cb * (1f - k) + tb * k
@@ -540,7 +553,7 @@ class EarthScene {
                 cb += 1.00f * air
                 // a thin, bright cyan-white rim right at the edge
                 val f3 = fr * fr * fr
-                val rim = f3 * f3 * fr * fr * 1.6f * sunSide
+                val rim = f3 * f3 * fr * fr * 1.2f * sunSide
                 cr += 0.55f * rim
                 cg += 0.80f * rim
                 cb += 1.00f * rim
@@ -559,7 +572,7 @@ class EarthScene {
     }
 
     private fun ensureGlobe(w: Int, h: Int) {
-        val maxW = (if (lite) 300 else 420).coerceAtMost(w)
+        val maxW = (if (lite) 300 else 460).coerceAtMost(w)
         val maxH = ((maxW.toLong() * h) / w).toInt().coerceAtLeast(1) + 1
         if (globe != null && gw == maxW && gh == maxH) return
         globe?.recycle()
@@ -590,14 +603,14 @@ class EarthScene {
         if (abs(R - haloR) > 0.5f || abs(camCy - haloCy) > 0.5f) {
             haloR = R
             haloCy = camCy
-            val big = R * 1.26f
+            val big = R * 1.10f
             haloPaint.shader = RadialGradient(
                 camCx, camCy, big,
-                intArrayOf(0x00000000, 0x00000000, Color.argb(235, 120, 200, 255), Color.argb(110, 60, 130, 255), Color.argb(34, 40, 90, 255), 0x00000000),
-                floatArrayOf(0f, 0.80f, 0.82f, 0.87f, 0.94f, 1f), Shader.TileMode.CLAMP
+                intArrayOf(0x00000000, 0x00000000, Color.argb(150, 120, 200, 255), Color.argb(46, 70, 140, 255), Color.argb(10, 50, 100, 255), 0x00000000),
+                floatArrayOf(0f, 0.86f, 0.909f, 0.955f, 0.985f, 1f), Shader.TileMode.CLAMP
             )
         }
-        cv.drawCircle(camCx, camCy, R * 1.26f, haloPaint)
+        cv.drawCircle(camCx, camCy, R * 1.10f, haloPaint)
 
         // the globe itself, redrawn only when something changed (the clouds and the sway are slow)
         val ready = loaded && day != null

@@ -147,7 +147,7 @@ class SettingsActivity : Activity() {
             .setPositiveButton("إعادة ضبط") { _, _ ->
                 val e = p().edit()
                 listOf(
-                    "rain_style", "tod", "dim", "dust_on", "lightning", "saver", "farm_on", "earth_on", "earth_view", "sound", "snd_vol",
+                    "rain_style", "tod", "dim", "dust_on", "lightning", "saver", "farm_on", "earth_on", "earth_view", "earth_fixed", "sound", "snd_vol",
                     "quiet_on", "quiet_from", "quiet_to", "wunit", "unit", "home", "src", "src_used"
                 ).forEach { e.remove(it) }
                 e.putString("last", "").apply()
@@ -384,7 +384,14 @@ class SettingsActivity : Activity() {
             "effects" -> {
                 header("المؤثرات") { page = null; build(true) }
                 val todOn = Fx.todOn(this)
-                if (Fx.earthOn(this)) section("🌍  شكل الكرة الأرضية", earthViewRows())
+                if (Fx.earthOn(this)) {
+                    section("🌍  شكل الكرة الأرضية", earthViewRows())
+                    section("☀️  الإضاءة", listOf(
+                        switchRow("إضاءة نهارية ثابتة", "تشغيلها يخلي الكرة مضيئة دائماً. إطفاؤها يتبع الليل والنهار الحقيقي (الافتراضي)", p().getBoolean("earth_fixed", false)) { v ->
+                            p().edit().putBoolean("earth_fixed", v).apply()
+                        }
+                    ))
+                }
                 section("شكل المطر", styleRows())
                 section("خيارات إضافية", listOf(
                     switchRow("تدرّج الوقت", "تغمق بالليل وتتلوّن عند الفجر والغروب", todOn) { v ->
