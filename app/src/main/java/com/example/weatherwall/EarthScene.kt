@@ -1,6 +1,6 @@
 package com.example.weatherwall
 
-// earth-v6 (static globe, closer zoom), earth-v5 (time preview),  earth-v4 (finer, softer lights): thin halo, 3 stars, dim night side, bigger tilted globe
+// earth-v7 (static globe, original zoom), earth-v5 (time preview),  earth-v4 (finer, softer lights): thin halo, 3 stars, dim night side, bigger tilted globe
 
 import android.content.Context
 import android.graphics.Bitmap
@@ -334,7 +334,7 @@ class EarthScene {
         val e = ease(zoom)
         val baseR = when (view) { 1 -> 1.15f; 2 -> 0.78f; else -> 0.47f }
         val baseCy = when (view) { 1 -> 0.80f; 2 -> 0.64f; else -> 0.54f }
-        camR = u * (baseR + (2.4f - baseR) * e)
+        camR = u * (baseR + (1.15f - baseR) * e)
         camCx = w / 2f + (if (view == 2) w * 0.10f * (1f - e) else 0f)
         camCy = h * (baseCy + (0.80f - baseCy) * e)
         // the whole globe sways a little; zoomed in it holds still on the place
