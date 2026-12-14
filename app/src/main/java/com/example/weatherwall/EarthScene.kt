@@ -36,6 +36,11 @@ import kotlin.random.Random
  * are decoded on a background thread the first time.
  */
 class EarthScene {
+    companion object {
+        /** false = the night side is the (sharper) day picture under a thin dark blue layer; true = adds the blurrier city-lights picture on top. */
+        private const val CITY_LIGHTS = false
+    }
+
     // ---------------------------------------------------------------- pictures
     private class Tex(val w: Int, val h: Int, val px: IntArray)
 
@@ -53,7 +58,7 @@ class EarthScene {
 
     private fun load(c: Context) {
         val d = decode(c, "day.jpg")
-        val n = decode(c, "night.jpg")
+        val n = if (CITY_LIGHTS) decode(c, "night.jpg") else null
         val cl = decode(c, "clouds.jpg")
         if (d != null) {
             val a = IntArray(d.width * d.height)
@@ -528,9 +533,10 @@ class EarthScene {
                     }
                     val lq = ((nr - 0.20f) * 3.0f).coerceIn(0f, 1f)
                     val lights = lq * lq * 0.42f
-                    val nrc = dr * 0.075f + 0.004f + lights
-                    val ngc = dg * 0.085f + 0.008f + lights * 0.72f
-                    val nbc = db * 0.150f + 0.022f + lights * 0.40f
+                    // thin dark blue layer over the day picture
+                    val nrc = dr * 0.11f + 0.004f + lights
+                    val ngc = dg * 0.14f + 0.008f + lights * 0.72f
+                    val nbc = db * 0.25f + 0.024f + lights * 0.40f
                     lr = nrc; lg = ngc; lb = nbc
                     cr = lr * (1f - dayF) + cr * dayF
                     cg = lg * (1f - dayF) + cg * dayF
