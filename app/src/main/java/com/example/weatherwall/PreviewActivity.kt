@@ -262,7 +262,9 @@ class PreviewActivity : Activity() {
             val timeChips = LinkedHashMap<String, TextView>()
             val viewChips = LinkedHashMap<String, TextView>()
             val lightChips = LinkedHashMap<String, TextView>()
+            val fixedChips = LinkedHashMap<String, TextView>()
             var curTime = "auto"
+            var curFixed = if (Core.prefs(this).getBoolean("earth_fixed", false)) "1" else "0"
             var curLights = if (Core.prefs(this).getBoolean("earth_lights", false)) "1" else "0"
             var curView = Core.prefs(this).getInt("earth_view", 0).toString()
             val hours = mapOf("dawn" to 6.5f, "day" to 12f, "dusk" to 17.5f, "night" to 0f)
@@ -277,6 +279,7 @@ class PreviewActivity : Activity() {
                 timeChips.forEach { (k, v) -> v.background = Ui.card(this, if (k == curTime) on else off, 14) }
                 viewChips.forEach { (k, v) -> v.background = Ui.card(this, if (k == curView) on else off, 14) }
                 lightChips.forEach { (k, v) -> v.background = Ui.card(this, if (k == curLights) on else off, 14) }
+                fixedChips.forEach { (k, v) -> v.background = Ui.card(this, if (k == curFixed) on else off, 14) }
             }
             val pickTime = { k: String ->
                 curTime = k
@@ -322,6 +325,13 @@ class PreviewActivity : Activity() {
             earthPanel.addView(chipRow(listOf("0" to "كاملة", "1" to "الأفق", "2" to "مائلة"), viewChips) { k ->
                 curView = k
                 Core.prefs(this).edit().putInt("earth_view", k.toInt()).apply()
+                e?.sync(this)
+                repaint()
+            })
+            earthPanel.addView(Ui.text(this, "الإضاءة (يُحفظ)", 12f, grey).apply { setPadding(0, dp(10), 0, 0) })
+            earthPanel.addView(chipRow(listOf("0" to "🌗 حسب الوقت الحقيقي", "1" to "☀️ نهار دائم"), fixedChips) { k ->
+                curFixed = k
+                Core.prefs(this).edit().putBoolean("earth_fixed", k == "1").apply()
                 e?.sync(this)
                 repaint()
             })

@@ -227,22 +227,6 @@ class SettingsActivity : Activity() {
         return wrap
     }
 
-    private fun earthViewRows(): List<View> {
-        val cur = p().getInt("earth_view", 0)
-        val opts = listOf(
-            Triple(0, "كرة كاملة", "الكرة كاملة وسط الشاشة مع هالة زرقاء"),
-            Triple(1, "الأفق", "كرة عملاقة تحتك وحافتها المضيئة تنحني بالأعلى مثل آيفون"),
-            Triple(2, "مائلة", "كرة ضخمة مائلة فوق منتصف الشاشة بتوهج الغلاف الجوي، وموقعك ظاهر عليها")
-        )
-        return opts.map { o ->
-            row((if (o.first == cur) "●  " else "○  ") + o.second, o.third) {
-                p().edit().putInt("earth_view", o.first).apply()
-                toast("تم اختيار: " + o.second)
-                build()
-            }
-        }
-    }
-
     private fun styleRows(): List<View> {
         val cur = Fx.style(this)
         val rows = ArrayList<View>()
@@ -385,13 +369,9 @@ class SettingsActivity : Activity() {
                 header("المؤثرات") { page = null; build(true) }
                 val todOn = Fx.todOn(this)
                 if (Fx.earthOn(this)) {
-                    section("🌍  شكل الكرة الأرضية", earthViewRows())
-                    section("☀️  الإضاءة", listOf(
-                        switchRow("إضاءة نهارية ثابتة", "تشغيلها يخلي الكرة مضيئة دائماً. إطفاؤها يتبع الليل والنهار الحقيقي (الافتراضي)", p().getBoolean("earth_fixed", false)) { v ->
-                            p().edit().putBoolean("earth_fixed", v).apply()
-                        },
-                        switchRow("أضواء المدن بالليل", "تظهر أضواء المدن على الجانب المظلم. إطفاؤها يخلي الليل طبقة زرقاء خفيفة فوق صورة النهار الأوضح (الافتراضي)", p().getBoolean("earth_lights", false)) { v ->
-                            p().edit().putBoolean("earth_lights", v).apply()
+                    section("🌍  الكرة الأرضية", listOf(
+                        row("إعدادات الكرة", "الشكل، الإضاءة، أضواء المدن والوقت: كلها بشاشة معاينة الكرة") {
+                            startActivity(Intent(this@SettingsActivity, PreviewActivity::class.java))
                         }
                     ))
                 }
