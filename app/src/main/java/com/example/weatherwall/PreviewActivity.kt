@@ -24,7 +24,11 @@ class PreviewView(ctx: Context) : View(ctx) {
     val fx = WeatherRenderer(ctx.resources.displayMetrics.density).also { r ->
         val app = ctx.applicationContext
         r.onThunder = { far -> RainSound.thunder(app, far) }
-        if (Fx.farmOn(app)) r.farm = FarmScene().also { it.sync(app) }
+        if (Fx.farmOn(app)) r.farm = FarmScene().also {
+            it.sync(app)
+            it.onSound = { k -> FarmSound.play(app, k) }
+            it.onAmbient = { d, n, f -> FarmSound.ambient(app, d, n, f) }
+        }
     }
     private var raw: Bitmap? = null
     private var fitted: Bitmap? = null

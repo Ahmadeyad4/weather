@@ -48,13 +48,15 @@ class FarmScene {
             kind < 4 -> 20f
             kind == 4 -> 28f
             kind == 5 -> 42f
+            kind == 9 -> 9f
             else -> 11f
         }
     }
 
     private class Look(val skin: Int, val hair: Int, val top: Int, val bottom: Int, val iris: Int, val style: Int)
 
-    // kinds: 0 grandpa, 1 grandma, 2 son, 3 son's wife, 4 cat, 5 dog, 6..8 chickens
+    // kinds: 0 grandpa, 1 grandma, 2 son, 3 son's wife, 4 cat, 5 dog, 6..8 chickens, 9 sheep (Eid al-Adha only)
+    // more activities: 15 pet the dog, 16 splash in the pool, 18 pick fruit
     // activities: 0 idle, 1 water, 2 feed, 3 sweep, 4 play, 5 basket, 6 sit, 7 shade, 8 shovel, 11 chop, 12 cat sleep, 13 peck
     private val looks = arrayOf(
         Look(rgb(240, 200, 165), rgb(214, 214, 224), rgb(98, 128, 168), rgb(92, 84, 76), rgb(86, 112, 86), 0),
@@ -97,8 +99,8 @@ class FarmScene {
     private val rf = RectF()
     private val path = Path()
     private val rnd = Random(11)
-    private val actors = Array(9) { Actor(it) }
-    private val order = ArrayList<Actor>(9)
+    private val actors = Array(10) { Actor(it) }
+    private val order = ArrayList<Actor>(10)
 
     private var W = 0f
     private var H = 0f
@@ -123,7 +125,35 @@ class FarmScene {
     private var badNow = false
     private var ov = 0f
     private var snowAmt = 0f
-    private var cut = 0f   // 0 = solid front wall, 1 = open cutaway showing the room
+    private var cut = 0f
+
+    // seasonal events and little details
+    private var event = 0          // 0 none, 1 Ramadan, 2 Eid al-Fitr, 3 Eid al-Adha
+    private var newYear = false
+    private var dayKey = 0
+    private var crowKey = -1
+    private var sheepOn = false
+    private var rainbowT = 0f      // seconds of rainbow left after the rain stopped
+    private var wet = 0f           // wet ground (puddles): grows in rain, dries slowly
+    private var sndT = 6f
+    private var ambT = 0f
+    private var starT = 15f
+    private var stX = 0f
+    private var stY = 0f
+    private var stAge = -1f
+    private var fwT = 3f
+    private val fwX = FloatArray(3)
+    private val fwY = FloatArray(3)
+    private val fwAge = FloatArray(3) { 9f }
+    private val fwC = IntArray(3)
+    private val poolX = 0.31f
+    private val poolY = 0.84f
+
+    /** Called with a [FarmSynth] sound kind (animal call, firework bang). Set by the app screens. */
+    var onSound: ((Int) -> Unit)? = null
+
+    /** Called a few times a second with the levels of the ambient layers: day, night, fire (0..1). */
+    var onAmbient: ((Float, Float, Float) -> Unit)? = null   // 0 = solid front wall, 1 = open cutaway showing the room
 
     private val starX = FloatArray(45)
     private val starY = FloatArray(45)
@@ -181,6 +211,32 @@ class FarmScene {
         south = pr.getFloat("lat", Core.DEF_LAT) < 0f
         if (south) s = (s + 2) % 4
         season = s
+        var ev = 0
+        var ny = false
+        try {
+            val ld = java.time.LocalDate.now()
+            val hd = java.time.chrono.HijrahDate.from(ld)
+            val hm = hd.get(java.time.temporal.ChronoField.MONTH_OF_YEAR)
+            val hdy = hd.get(java.time.temporal.ChronoField.DAY_OF_MONTH)
+            ev = when {
+                hm == 9 -> 1
+                hm == 10 && hdy <= 3 -> 2
+                hm == 12 && hdy in 9..13 -> 3
+                else -> 0
+            }
+            ny = (ld.monthValue == 12 && ld.dayOfMonth == 31) || (ld.monthValue == 1 && ld.dayOfMonth == 1)
+            dayKey = ld.year * 400 + ld.dayOfYear
+        } catch (e: Throwable) {
+        }
+        event = ev
+        newYear = ny
+        val adha = ev == 3
+        if (adha != sheepOn) {
+            sheepOn = adha
+            val sh = actors[9]
+            if (adha) { sh.inside = false; sh.x = 0.3f; sh.y = 0.86f; sh.tx = sh.x; sh.ty = sh.y; sh.timer = 0.1f }
+            else sh.inside = true
+        }
         val jd = now / 86400000.0 + 2440587.5
         var age = (jd - 2451550.1) % 29.530588853
         if (age < 0) age += 29.530588853
@@ -203,6 +259,7 @@ class FarmScene {
     }
 
     fun setWeather(c: String, l: Float, w: Float) {
+        if ((cond == "rain" || cond == "storm") && c != "rain" && c != "storm" && c != "snow") rainbowT = 240f
         cond = c
         lvl = l
         wind = w
@@ -262,6 +319,7 @@ class FarmScene {
         }
         val run = if (mode == 1 && badNow) 1.6f else 1f
         for (a in actors) {
+            if (a.kind == 9 && !sheepOn) { a.inside = true; a.moving = false; continue }
             a.timer -= dt
             if (a.timer <= 0f) choose(a)
             if (a.inside) {
@@ -280,7 +338,13 @@ class FarmScene {
                 a.phase += dt * a.speed / 10f * run
             } else {
                 a.moving = false
-                if (a.stage == 1 || a.stage == 3) { a.stage++; a.timer = 4f + rnd.nextFloat() * 2.5f }
+                if (a.act == 16) a.dir = if (a.kind == 2) 1f else -1f
+                else if (a.act == 18) a.dir = -1f
+                if (a.stage == 1 || a.stage == 3) {
+                    a.stage++
+                    a.timer = 4f + rnd.nextFloat() * 2.5f
+                    onSound?.invoke(if (a.stage == 2) FarmSynth.CLUCK else FarmSynth.BARK)
+                }
                 if (a.wantHide) {
                     a.inside = true
                     if (a.kind <= 4) { a.ix = 0f; a.itx = 0f; a.stage = 0; a.exiting = false; a.timer = 0.6f }
@@ -289,6 +353,79 @@ class FarmScene {
         }
         val tgt = if (actors.any { it.kind <= 4 && it.inside }) 1f else 0f
         cut += (tgt - cut).coerceIn(-dt * 3f, dt * 3f)
+        details(dt)
+    }
+
+    private fun iftarNow() = event == 1 && minute in sunset..(sunset + 90)
+
+    /** Slow things: wet ground, rainbow, shooting stars, fireworks, and the farm's sounds. */
+    private fun details(dt: Float) {
+        val raining = cond == "rain" || cond == "storm"
+        wet += ((if (raining) 1f else 0f) - wet).coerceIn(-dt / 240f, dt / 40f)
+        if (rainbowT > 0f) rainbowT -= dt
+        val calmNight = dark > 0.7f && !badNow && ov < 0.3f
+        if (calmNight) {
+            starT -= dt
+            if (starT <= 0f) {
+                starT = 14f + rnd.nextFloat() * 30f
+                stAge = 0f
+                stX = 0.25f + 0.5f * rnd.nextFloat()
+                stY = 0.05f + 0.15f * rnd.nextFloat()
+            }
+        }
+        if (stAge >= 0f) { stAge += dt; if (stAge > 0.8f) stAge = -1f }
+        // fireworks on Eid and New Year's nights
+        val show = (event == 2 || event == 3 || newYear) && dark > 0.55f && !badNow && ov < 0.4f
+        fwT -= dt
+        if (show && fwT <= 0f) {
+            fwT = 2.5f + rnd.nextFloat() * 4f
+            for (i in 0 until 3) if (fwAge[i] > 2f) {
+                fwX[i] = 0.15f + 0.7f * rnd.nextFloat()
+                fwY[i] = 0.10f + 0.20f * rnd.nextFloat()
+                fwAge[i] = -0.7f
+                fwC[i] = when (rnd.nextInt(5)) {
+                    0 -> rgb(255, 120, 110)
+                    1 -> rgb(255, 214, 100)
+                    2 -> rgb(120, 220, 255)
+                    3 -> rgb(170, 255, 140)
+                    else -> rgb(230, 150, 255)
+                }
+                break
+            }
+        }
+        for (i in 0 until 3) {
+            if (fwAge[i] > 2f) continue
+            val old = fwAge[i]
+            fwAge[i] += dt
+            if (old < 0f && fwAge[i] >= 0f) onSound?.invoke(FarmSynth.POP)
+            if (fwAge[i] > 2f) fwAge[i] = 9f
+        }
+        // sounds
+        sndT -= dt
+        if (sndT <= 0f) {
+            sndT = 7f + rnd.nextFloat() * 12f
+            if (mode != 1 && dark < 0.5f) {
+                val opts = ArrayList<Int>()
+                if (actors.any { it.kind in 6..8 && !it.inside }) { opts.add(FarmSynth.CLUCK); opts.add(FarmSynth.CLUCK) }
+                if (!actors[5].inside) opts.add(FarmSynth.BARK)
+                if (!actors[4].inside) opts.add(FarmSynth.MEOW)
+                if (sheepOn && !actors[9].inside) opts.add(FarmSynth.BAA)
+                if (opts.isNotEmpty()) onSound?.invoke(opts[rnd.nextInt(opts.size)])
+            }
+        }
+        if (crowKey != dayKey && mode != 1 && minute in sunrise..(sunrise + 90)) {
+            crowKey = dayKey
+            onSound?.invoke(FarmSynth.CROW)
+        }
+        ambT -= dt
+        if (ambT <= 0f) {
+            ambT = 0.3f
+            val calm = !badNow && ov < 0.5f
+            val dayAmb = if (calm) (1f - dark).coerceIn(0f, 1f) * (if (season == 3) 0.25f else 0.5f) else 0f
+            val nightAmb = if (calm && season != 3 && cond != "snow") dark.coerceIn(0f, 1f) * 0.5f else 0f
+            val stoking = actors.any { it.inside && it.act == 20 && !it.moving }
+            onAmbient?.invoke(dayAmb, nightAmb, cut * (if (stoking) 0.75f else 0.5f))
+        }
     }
 
     /** Walks an indoor actor to its station; at the door it steps back outside. */
@@ -317,6 +454,13 @@ class FarmScene {
         }
     }
 
+    private fun goPool(a: Actor) {
+        a.tx = poolX + (if (a.kind == 2) -0.075f else 0.075f)
+        a.ty = poolY + 0.012f
+        a.act = 16
+        a.timer = 6f + rnd.nextFloat() * 5f
+    }
+
     private fun startRound(a: Actor) {
         a.stage = 1
         a.wantHide = false
@@ -343,7 +487,7 @@ class FarmScene {
             else { a.exiting = true; a.itx = 0f; a.act = 0 }
             return
         }
-        if (mode != 1 && rnd.nextFloat() < 0.5f) { a.exiting = true; a.itx = 0f; a.act = 0; return }
+        if (mode != 1 && !iftarNow() && rnd.nextFloat() < 0.5f) { a.exiting = true; a.itx = 0f; a.act = 0; return }
         if (k == 2 && mode == 1 && cond != "storm" && rnd.nextFloat() < 0.3f) {
             a.exiting = true; a.round = true; a.itx = 0f; a.act = 0
             return
@@ -383,6 +527,7 @@ class FarmScene {
                 }
                 a.wantHide = false
                 if (mode == 2) {
+                    if (season == 1 && k >= 2 && rnd.nextFloat() < 0.7f) { goPool(a); return }
                     a.tx = 0.19f + 0.05f * k
                     a.ty = 0.755f + 0.012f * k
                     a.act = 7
@@ -391,7 +536,7 @@ class FarmScene {
                 // some time indoors: the grandfather at the fire when it is cold, the women cooking at meal time
                 val cold = season == 3 || snowAmt > 0.3f || dark > 0.3f
                 val meal = minute in 650..790 || minute in 1000..1150
-                val home = when (k) {
+                val home = if (iftarNow()) 0.95f else when (k) {
                     0 -> if (cold) 0.4f else 0.1f
                     1 -> if (meal) 0.7f else 0.12f
                     3 -> if (meal) 0.5f else 0.1f
@@ -406,6 +551,15 @@ class FarmScene {
                     return
                 }
                 if (k == 2 && rnd.nextFloat() < 0.3f) { startRound(a); return }
+                // seasonal chores: splashing in the pool in summer, picking fruit in autumn
+                if (season == 1 && k >= 2 && rnd.nextFloat() < 0.25f) { goPool(a); return }
+                if (season == 2 && (k == 1 || k == 3) && rnd.nextFloat() < 0.3f) {
+                    a.tx = 0.14f + 0.07f * (k - 1) / 2f
+                    a.ty = 0.735f
+                    a.act = 18
+                    a.timer = 6f + rnd.nextFloat() * 4f
+                    return
+                }
                 val list = spots[k]
                 val sp = list[rnd.nextInt(list.size)]
                 a.tx = sp[0]
@@ -451,6 +605,21 @@ class FarmScene {
                     a.tx = sp[0]; a.ty = sp[1]
                 }
                 a.act = 0
+            }
+            k == 9 -> {
+                if (mode == 1) {
+                    a.wantHide = true
+                    a.tx = coopX - 0.02f
+                    a.ty = coopY + 0.03f
+                    return
+                }
+                leave(a)
+                a.wantHide = false
+                a.tx = 0.22f + rnd.nextFloat() * 0.26f
+                a.ty = 0.80f + rnd.nextFloat() * 0.12f
+                a.act = if (rnd.nextFloat() > 0.3f) 13 else 0
+                a.timer = 4f + rnd.nextFloat() * 6f
+                if (sheepOn && rnd.nextFloat() < 0.25f) onSound?.invoke(FarmSynth.BAA)
             }
             else -> {
                 if (mode == 1) {
@@ -511,6 +680,8 @@ class FarmScene {
         moonState()
         sky(cv)
         celestial(cv)
+        rainbow(cv)
+        shootingStar(cv)
         clouds(cv)
         land(cv)
         birds(cv)
@@ -518,8 +689,13 @@ class FarmScene {
         kennel(cv)
         coop(cv)
         bench(cv)
+        puddles(cv)
+        pool(cv)
+        harvest(cv)
+        snowman(cv)
         house(cv)
         if (cut > 0.01f) room(cv)
+        decor(cv)
 
         order.clear()
         for (a in actors) if (!a.inside) order.add(a)
@@ -533,16 +709,19 @@ class FarmScene {
                 a.kind < 4 -> person(cv, a, px, py, s)
                 a.kind == 4 -> cat(cv, a, px, py, s)
                 a.kind == 5 -> dog(cv, a, px, py, s)
+                a.kind == 9 -> sheep(cv, a, px, py, s)
                 else -> chicken(cv, a, px, py, s * 0.9f)
             }
         }
         fence(cv)
+        butterflies(cv)
 
         if (dark > 0.02f) rect(cv, 0f, 0f, W, H, Color.argb((dark * 95f * (1f - 0.3f * moonLight)).toInt(), 8, 14, 42))
         if (moonLight > 0.05f) rect(cv, 0f, H * 0.5f, W, H, Color.argb((moonLight * 26f).toInt(), 150, 185, 255))
         lit(cv)
         smoke(cv)
         fireflies(cv)
+        fireworks(cv)
     }
 
     private fun sky(cv: Canvas) {
@@ -794,8 +973,9 @@ class FarmScene {
         circ(cv, x + 16f * u + sway, y - 58f * u, 10f * u, f2)
         if (season == 0) for (i in 0 until 8) circ(cv, x + (sin(i * 2.1f) * 34f) * u + sway, y - (56f + cos(i * 1.7f) * 22f) * u, 2f * u, rgb(255, 196, 214))
         if (season == 2) {
-            for (i in 0 until 3) {
-                val tt = ((clock * 0.12f + i * 0.33f) % 1f)
+            for (i in 0 until 6) circ(cv, x + (sin(i * 2.3f) * 30f) * u + sway, y - (52f + cos(i * 1.9f) * 20f) * u, 2.2f * u, rgb(226, 90, 50))
+            for (i in 0 until 8) {
+                val tt = ((clock * 0.12f + i * 0.125f) % 1f)
                 circ(cv, x + (sin(i * 3f + tt * 6f) * 30f) * u + sway, y - 40f * u + tt * 40f * u, 1.8f * u, rgb(214, 120, 40))
             }
         }
@@ -1058,6 +1238,196 @@ class FarmScene {
         }
     }
 
+
+    // ---------------------------------------------------------------- seasonal events and details
+
+    private fun rainbow(cv: Canvas) {
+        if (rainbowT <= 0f || dark > 0.45f || ov > 0.4f) return
+        val k = min(1f, rainbowT / 40f) * (1f - dark / 0.45f)
+        val cx = W * 0.5f
+        val cy = H * 0.60f
+        val cols = intArrayOf(rgb(230, 70, 70), rgb(240, 150, 60), rgb(240, 220, 80), rgb(100, 190, 100), rgb(80, 150, 230), rgb(110, 90, 200))
+        p.style = Paint.Style.STROKE
+        p.strokeCap = Paint.Cap.BUTT
+        p.strokeWidth = 5f * u
+        for (i in cols.indices) {
+            p.color = al(cols[i], (75f * k).toInt())
+            val r = W * 0.62f - i * 5f * u
+            rf.set(cx - r, cy - r, cx + r, cy + r)
+            cv.drawArc(rf, 180f, 180f, false, p)
+        }
+        p.style = Paint.Style.FILL
+    }
+
+    private fun shootingStar(cv: Canvas) {
+        if (stAge < 0f) return
+        val tt = stAge / 0.8f
+        val x = (stX + 0.35f * tt) * W
+        val y = (stY + 0.18f * tt) * H
+        val a = ((1f - tt) * 230f).toInt()
+        val tl = 1f - tt * 0.5f
+        line(cv, x - 36f * u * tl, y - 18f * u * tl, x, y, 1.3f * u, Color.argb(a, 255, 255, 255))
+        circ(cv, x, y, 1.6f * u, Color.argb(a, 255, 255, 255))
+    }
+
+    private fun puddles(cv: Canvas) {
+        if (wet < 0.05f) return
+        val sky = mix(rgb(170, 200, 228), rgb(40, 56, 96), dark)
+        for (i in 0 until 4) {
+            val x = W * (0.20f + 0.22f * i + (if (i % 2 == 0) 0.02f else -0.02f))
+            val y = H * (0.80f + 0.045f * ((i * 3) % 4))
+            val w = (14f + 6f * (i % 3)) * u * wet
+            oval(cv, x - w, y - w * 0.28f, x + w, y + w * 0.28f, al(sky, (150f * wet).toInt()))
+            oval(cv, x - w * 0.6f, y - w * 0.14f, x + w * 0.5f, y + w * 0.05f, Color.argb((70f * wet).toInt(), 255, 255, 255))
+        }
+    }
+
+    /** A paddling pool in the yard for hot summer days. */
+    private fun pool(cv: Canvas) {
+        if (season != 1 || badNow) return
+        val x = poolX * W
+        val y = poolY * H
+        val w = 26f * u
+        val h = 8.5f * u
+        oval(cv, x - w - 2f * u, y - h + 2f * u, x + w + 2f * u, y + h + 4f * u, Color.argb(50, 0, 0, 0))
+        oval(cv, x - w, y - h, x + w, y + h, rgb(236, 110, 110))
+        oval(cv, x - w + 3f * u, y - h + 2.2f * u, x + w - 3f * u, y + h - 1.4f * u, rgb(96, 176, 232))
+        val busy = actors.any { !it.inside && it.act == 16 && !it.moving }
+        p.style = Paint.Style.STROKE
+        p.strokeWidth = 0.8f * u
+        for (i in 0 until (if (busy) 4 else 2)) {
+            val tt = (clock * 0.7f + i * 0.25f) % 1f
+            p.color = Color.argb(((1f - tt) * 150f).toInt(), 255, 255, 255)
+            rf.set(x - (w - 4f * u) * tt, y - (h - 2f * u) * tt, x + (w - 4f * u) * tt, y + (h - 2f * u) * tt)
+            cv.drawOval(rf, p)
+        }
+        p.style = Paint.Style.FILL
+    }
+
+    /** A crate of the autumn harvest by the tree. */
+    private fun harvest(cv: Canvas) {
+        if (season != 2) return
+        val x = 0.105f * W
+        val y = 0.835f * H
+        circ(cv, x - 7f * u, y - 9f * u, 5f * u, rgb(232, 128, 40))
+        circ(cv, x + 3f * u, y - 10f * u, 5.5f * u, rgb(226, 110, 34))
+        circ(cv, x + 10f * u, y - 8f * u, 4f * u, rgb(236, 150, 60))
+        rect(cv, x - 7.6f * u, y - 15f * u, x - 6.4f * u, y - 13f * u, rgb(80, 130, 60))
+        rect(cv, x + 2.4f * u, y - 16.5f * u, x + 3.6f * u, y - 14.5f * u, rgb(80, 130, 60))
+        rrect(cv, x - 14f * u, y - 9f * u, x + 14f * u, y, 1.5f * u, rgb(150, 108, 70))
+        line(cv, x - 14f * u, y - 4.5f * u, x + 14f * u, y - 4.5f * u, 0.8f * u, rgb(120, 84, 54))
+    }
+
+    private fun snowman(cv: Canvas) {
+        if (snowAmt < 0.4f) return
+        val x = 0.74f * W
+        val y = 0.80f * H
+        val sn = rgb(248, 250, 253)
+        oval(cv, x - 12f * u, y - 2f * u, x + 12f * u, y + 2.5f * u, Color.argb(50, 0, 0, 0))
+        circ(cv, x, y - 8f * u, 9f * u, sn)
+        circ(cv, x, y - 21f * u, 6.5f * u, sn)
+        circ(cv, x, y - 31f * u, 4.8f * u, sn)
+        circ(cv, x - 1.8f * u, y - 32f * u, 0.7f * u, rgb(40, 40, 46))
+        circ(cv, x + 1.8f * u, y - 32f * u, 0.7f * u, rgb(40, 40, 46))
+        tri(cv, x, y - 30.5f * u, x + 6f * u, y - 29.5f * u, x, y - 28.8f * u, rgb(240, 130, 40))
+        rect(cv, x - 4.4f * u, y - 36.6f * u, x + 4.4f * u, y - 35.2f * u, rgb(60, 56, 64))
+        rect(cv, x - 3f * u, y - 41.5f * u, x + 3f * u, y - 36.6f * u, rgb(60, 56, 64))
+        rect(cv, x - 5.5f * u, y - 26.6f * u, x + 5.5f * u, y - 25f * u, rgb(210, 70, 70))
+        line(cv, x - 6f * u, y - 21f * u, x - 14f * u, y - 26f * u, 1.1f * u, rgb(110, 80, 60))
+        line(cv, x + 6f * u, y - 21f * u, x + 14f * u, y - 26f * u, 1.1f * u, rgb(110, 80, 60))
+    }
+
+    /** Ramadan lanterns, Eid bunting and balloons on the house. */
+    private fun decor(cv: Canvas) {
+        if (event == 0) return
+        val cx = W * 0.5f
+        val hy = H * houseY
+        if (event == 1) {
+            val cols = intArrayOf(rgb(214, 70, 70), rgb(236, 180, 60), rgb(70, 170, 120), rgb(214, 70, 70), rgb(236, 180, 60))
+            for (i in 0 until 5) {
+                val lx = cx + (-70f + i * 35f) * u + sin(clock * 1.3f + i * 1.7f) * 1.5f * u * (0.5f + wind)
+                val ly = hy - 62f * u + (6f + (i % 2) * 5f) * u
+                line(cv, cx + (-70f + i * 35f) * u, hy - 66f * u, lx, ly, 0.6f * u, rgb(90, 70, 60))
+                if (dark > 0.25f) circ(cv, lx, ly + 5f * u, 15f * u, Color.argb((dark * 50f).toInt(), 255, 200, 90))
+                tri(cv, lx - 3.6f * u, ly, lx, ly - 3.6f * u, lx + 3.6f * u, ly, cols[i])
+                rrect(cv, lx - 3.2f * u, ly, lx + 3.2f * u, ly + 9f * u, 1.4f * u, cols[i])
+                rrect(cv, lx - 1.8f * u, ly + 1.8f * u, lx + 1.8f * u, ly + 7.4f * u, 1f * u, rgb(255, 232, 150))
+                tri(cv, lx - 3.2f * u, ly + 9f * u, lx, ly + 12f * u, lx + 3.2f * u, ly + 9f * u, cols[i])
+            }
+        } else if (event == 2 || event == 3) {
+            // bunting across the front of the house
+            val cols = intArrayOf(rgb(236, 90, 90), rgb(250, 210, 80), rgb(90, 190, 130), rgb(90, 160, 235), rgb(250, 250, 250))
+            val n = 14
+            var px = cx - 92f * u
+            var py = hy - 64f * u
+            for (i in 1..n) {
+                val tt = i / n.toFloat()
+                val x = cx - 92f * u + 184f * u * tt
+                val y = hy - 64f * u + sin(tt * 3.1416f) * 9f * u
+                line(cv, px, py, x, y, 0.7f * u, rgb(90, 70, 60))
+                val mx = (px + x) / 2f
+                val my = (py + y) / 2f
+                val sw = sin(clock * 2f + i) * 0.8f * u
+                tri(cv, mx - 3.2f * u, my, mx + 3.2f * u, my, mx + sw, my + 7f * u, cols[i % cols.size])
+                px = x
+                py = y
+            }
+            // balloons tied by the door
+            val bc = intArrayOf(rgb(236, 90, 90), rgb(250, 210, 80), rgb(90, 160, 235))
+            for (i in 0 until 3) {
+                val bx = cx + (24f + 7f * i) * u + sin(clock * 0.9f + i * 2f) * 2f * u
+                val by = hy - (44f + 6f * i) * u + sin(clock * 1.2f + i) * 1.5f * u
+                line(cv, cx + 24f * u, hy - 1f * u, bx, by + 7f * u, 0.5f * u, rgb(220, 220, 220))
+                oval(cv, bx - 4.6f * u, by - 6f * u, bx + 4.6f * u, by + 6f * u, bc[i])
+                oval(cv, bx - 2.6f * u, by - 4.2f * u, bx - 0.8f * u, by - 1.6f * u, Color.argb(120, 255, 255, 255))
+            }
+        }
+    }
+
+    private fun butterflies(cv: Canvas) {
+        if (season >= 2 || dark > 0.25f || badNow || ov > 0.4f) return
+        val cols = intArrayOf(rgb(255, 170, 60), rgb(120, 170, 255), rgb(255, 130, 170))
+        for (i in 0 until 3) {
+            val x = W * (0.30f + 0.22f * i) + sin(clock * 0.45f + i * 2.1f) * 40f * u
+            val y = H * (0.79f + 0.04f * i) + sin(clock * 0.9f + i * 1.3f) * 14f * u + cos(clock * 1.7f + i) * 4f * u
+            val fl = abs(sin(clock * 13f + i * 2f))
+            val c = cols[i]
+            oval(cv, x - 5f * u * fl - 0.5f * u, y - 3.5f * u, x, y + 1f * u, c)
+            oval(cv, x, y - 3.5f * u, x + 5f * u * fl + 0.5f * u, y + 1f * u, c)
+            oval(cv, x - 3.2f * u * fl - 0.4f * u, y, x, y + 3.5f * u, mix(c, Color.WHITE, 0.35f))
+            oval(cv, x, y, x + 3.2f * u * fl + 0.4f * u, y + 3.5f * u, mix(c, Color.WHITE, 0.35f))
+            line(cv, x, y - 2f * u, x, y + 3f * u, 0.9f * u, rgb(60, 50, 50))
+        }
+    }
+
+    private fun fireworks(cv: Canvas) {
+        for (i in 0 until 3) {
+            val age = fwAge[i]
+            if (age > 2f) continue
+            val x = fwX[i] * W
+            val y = fwY[i] * H
+            val col = fwC[i]
+            if (age < 0f) {
+                val tt = 1f + age / 0.7f
+                val ry = y + (1f - tt) * H * 0.35f
+                circ(cv, x, ry, 1.5f * u, Color.argb(220, 255, 230, 160))
+                line(cv, x, ry, x, ry + 14f * u, 1f * u, Color.argb(110, 255, 200, 120))
+            } else {
+                val q = 1f - min(age / 0.8f, 1f)
+                val rr = 38f * u * (1f - q * q)
+                val fade = (1f - age / 2f).coerceIn(0f, 1f)
+                for (j in 0 until 16) {
+                    val ang = j * 6.2832f / 16f
+                    val sx = x + cos(ang) * rr
+                    val sy = y + sin(ang) * rr + age * age * 9f * u
+                    circ(cv, sx, sy, 3.4f * u, Color.argb((fade * 60f).toInt(), Color.red(col), Color.green(col), Color.blue(col)))
+                    circ(cv, sx, sy, 1.6f * u, Color.argb((fade * 255f).toInt(), Color.red(col), Color.green(col), Color.blue(col)))
+                }
+                if (age < 0.4f) circ(cv, x, y, 14f * u * (1f - age / 0.4f), Color.argb(((1f - age / 0.4f) * 150f).toInt(), 255, 255, 235))
+            }
+        }
+    }
+
     // ---------------------------------------------------------------- characters
 
     private fun eye(cv: Canvas, x: Float, y: Float, open: Float, iris: Int) {
@@ -1134,6 +1504,8 @@ class FarmScene {
                 6, 7 -> { bx = -8f; by = -18f; fx = 8f; fy = -18f }
                 11 -> { fx = 12f; fy = -29f; bx = 8f; by = -27f }
                 15 -> { fx = 14f; fy = -9f + sin(t * 5f) * 2f; bx = 8f; by = -16f }
+                16 -> { bx = -8f; by = -14f; fx = 12f + 3f * sin(t * 4f); fy = -9f - 5f * abs(sin(t * 4f)) }
+                18 -> { bx = -7f; by = -18f; fx = 8f + sin(t * 2f); fy = -45f + 2f * sin(t * 2.5f) }
                 20 -> { bx = -8f; by = -14f; fx = 13f + 2.5f * sin(t * 2.2f); fy = -15f + 2f * sin(t * 2.2f + 1f) }
                 21 -> { bx = -7f; by = -16f; fx = 12f + 2f * cos(t * 4f); fy = -22f + 1.5f * sin(t * 4f) }
                 22 -> { bx = 9f; by = -19f; fx = 11f; fy = -20f + sin(t * 2f) }
@@ -1183,6 +1555,16 @@ class FarmScene {
             15 -> {
                 val tt = (t * 1.2f) % 1f
                 circ(cv, fx + 4f, fy - 6f - tt * 8f, 1.4f, Color.argb(((1f - tt) * 255f).toInt(), 240, 90, 120))
+            }
+            16 -> for (i in 0 until 5) {
+                val tt = (t * 1.8f + i * 0.2f) % 1f
+                circ(cv, fx + 4f + tt * 18f, fy - sin(tt * 3.1416f) * 14f + tt * 8f, 0.9f, rgb(130, 190, 240))
+            }
+            18 -> {
+                oval(cv, 13f, -6f, 25f, 0f, rgb(170, 120, 70))
+                circ(cv, 16f, -6f, 1.8f, rgb(220, 120, 40))
+                circ(cv, 21f, -6.5f, 1.8f, rgb(230, 90, 60))
+                circ(cv, fx, fy + 1f, 1.6f, rgb(226, 110, 50))
             }
             20 -> {
                 line(cv, fx, fy, fx + 9f, fy + 4f, 1.4f, rgb(70, 66, 70))
@@ -1347,6 +1729,33 @@ class FarmScene {
         oval(cv, 6.5f, -20f, 11f, -10f, dk)
         circ(cv, 11.5f, -15.8f, 1.2f, ink)
         circ(cv, 11.1f, -16.3f, 0.5f, Color.WHITE)
+        cv.restore()
+    }
+
+
+    private fun sheep(cv: Canvas, a: Actor, px: Float, py: Float, s: Float) {
+        val wool = rgb(246, 244, 238)
+        val face = rgb(66, 56, 52)
+        val sw = if (a.moving) sin(a.phase * 8f) else 0f
+        val graze = a.act == 13 && !a.moving
+        cv.save()
+        cv.translate(px, py)
+        cv.scale(s * a.dir, s)
+        oval(cv, -13f, -1.5f, 13f, 1.5f, Color.argb(55, 0, 0, 0))
+        cv.translate(0f, if (a.moving) -abs(sw) * 0.8f else 0f)
+        line(cv, -6f, -7f, -6f + sw * 2.5f, 0f, 2f, face)
+        line(cv, -2f, -7f, -2f - sw * 2.5f, 0f, 2f, face)
+        line(cv, 3f, -7f, 3f + sw * 2.5f, 0f, 2f, face)
+        line(cv, 7f, -7f, 7f - sw * 2.5f, 0f, 2f, face)
+        circ(cv, -6f, -12f, 7f, wool)
+        circ(cv, 0f, -13f, 8f, wool)
+        circ(cv, 6f, -12f, 7f, wool)
+        circ(cv, 0f, -8f, 7f, wool)
+        val hx = 12f
+        val hy = if (graze) -5f + sin(clock * 5f) * 0.8f else -13f
+        oval(cv, hx - 4f, hy - 4f, hx + 5.5f, hy + 4f, face)
+        tri(cv, hx - 3f, hy - 3f, hx - 8f, hy - 1f, hx - 3f, hy + 1f, face)
+        circ(cv, hx + 1.5f, hy - 1f, 0.8f, Color.WHITE)
         cv.restore()
     }
 

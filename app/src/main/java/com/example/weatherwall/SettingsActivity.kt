@@ -302,7 +302,7 @@ class SettingsActivity : Activity() {
         val ms = p().getString("wunit", "kmh") == "ms"
         val ver = try { packageManager.getPackageInfo(packageName, 0).versionName } catch (e: Exception) { "" }
         val sound = ArrayList<String>()
-        if (RainSound.enabled(this)) sound.add("صوت المطر")
+        if (RainSound.enabled(this)) sound.add("الأصوات")
         if (Alerts.isOn(this)) sound.add("تنبيه المطر")
         val run = ArrayList<String>()
         run.add(if (Core.isLive(this)) "خلفية متحركة" else "خلفية ثابتة")
@@ -399,11 +399,11 @@ class SettingsActivity : Activity() {
                 val alertOn = Alerts.isOn(this)
                 val quiet = Alerts.quietOn(this)
                 section("🔊  الصوت", listOf(
-                    switchRow("صوت المطر", "داخل التطبيق فقط", RainSound.enabled(this)) { v ->
+                    switchRow("الأصوات", "المطر وأصوات المزرعة · داخل التطبيق فقط", RainSound.enabled(this)) { v ->
                         RainSound.setEnabled(this, v)
                         build()
                     },
-                    dimIf(!RainSound.enabled(this), sliderRow("مستوى الصوت", "للمطر والرعد", RainSound.volume(this)) { RainSound.setVolume(this, it) })
+                    dimIf(!RainSound.enabled(this), sliderRow("مستوى الصوت", "لكل الأصوات", RainSound.volume(this)) { RainSound.setVolume(this, it) })
                 ))
                 section("🔔  التنبيه", listOf(
                     switchRow("تنبيه قبل المطر", "إشعار قبله بساعة أو ساعتين", alertOn) { v ->

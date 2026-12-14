@@ -36,8 +36,9 @@ object RainSound {
 
     /** Starts, adjusts or stops the sound for the given condition and rain level (0..1). */
     fun update(c: Context, cond: String, level: Float) {
+        FarmSound.update(c)
         if (!enabled(c) || (cond != "rain" && cond != "storm")) {
-            stop()
+            stopRain()
             return
         }
         val k = if (cond == "storm") maxOf(level, 0.6f) else level
@@ -56,11 +57,11 @@ object RainSound {
                 if (t.playState != AudioTrack.PLAYSTATE_PLAYING) t.play()
             }
         } catch (e: Throwable) {
-            stop()
+            stopRain()
         }
     }
 
-    private fun makeTrack(data: ShortArray): AudioTrack {
+    internal fun makeTrack(data: ShortArray): AudioTrack {
         val t = AudioTrack.Builder()
             .setAudioAttributes(
                 AudioAttributes.Builder()
@@ -128,7 +129,13 @@ object RainSound {
         return ShortArray(len) { (out[it] * g).toInt().coerceIn(-32768, 32767).toShort() }
     }
 
+    /** Stops everything: the rain, the thunder and the farm sounds. */
     fun stop() {
+        stopRain()
+        FarmSound.stop()
+    }
+
+    private fun stopRain() {
         handler.removeCallbacksAndMessages(null)
         thunderTrack?.let {
             try { it.stop() } catch (e: Throwable) {}
