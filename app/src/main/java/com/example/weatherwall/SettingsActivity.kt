@@ -43,6 +43,7 @@ class SettingsActivity : Activity() {
         setContentView(scroll)
         page = savedInstanceState?.getString("page")
         build(true)
+        if (savedInstanceState == null && intent.getBooleanExtra("do_update", false)) updateApp()
     }
 
     override fun onSaveInstanceState(outState: Bundle) {

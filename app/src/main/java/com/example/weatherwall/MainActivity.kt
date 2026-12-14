@@ -71,6 +71,11 @@ class MainActivity : Activity() {
         root.addView(column, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         buildSheet(root)
         setContentView(root)
+        UpdateReminder.schedule(this)
+        if (!Alerts.canNotify(this) && !Core.prefs(this).getBoolean("notif_asked", false)) {
+            Core.prefs(this).edit().putBoolean("notif_asked", true).apply()
+            requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 8)
+        }
         bg.setSource(null)
         Thread {
             val bmp: Bitmap? = try {
