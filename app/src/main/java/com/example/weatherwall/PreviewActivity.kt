@@ -261,7 +261,9 @@ class PreviewActivity : Activity() {
             val e = pv.fx.earth
             val timeChips = LinkedHashMap<String, TextView>()
             val viewChips = LinkedHashMap<String, TextView>()
+            val lightChips = LinkedHashMap<String, TextView>()
             var curTime = "auto"
+            var curLights = if (Core.prefs(this).getBoolean("earth_lights", false)) "1" else "0"
             var curView = Core.prefs(this).getInt("earth_view", 0).toString()
             val hours = mapOf("dawn" to 6.5f, "day" to 12f, "dusk" to 17.5f, "night" to 0f)
             val grey = 0xFF9AA7B8.toInt()
@@ -274,6 +276,7 @@ class PreviewActivity : Activity() {
             val repaint = {
                 timeChips.forEach { (k, v) -> v.background = Ui.card(this, if (k == curTime) on else off, 14) }
                 viewChips.forEach { (k, v) -> v.background = Ui.card(this, if (k == curView) on else off, 14) }
+                lightChips.forEach { (k, v) -> v.background = Ui.card(this, if (k == curLights) on else off, 14) }
             }
             val pickTime = { k: String ->
                 curTime = k
@@ -319,6 +322,13 @@ class PreviewActivity : Activity() {
             earthPanel.addView(chipRow(listOf("0" to "كاملة", "1" to "الأفق", "2" to "مائلة"), viewChips) { k ->
                 curView = k
                 Core.prefs(this).edit().putInt("earth_view", k.toInt()).apply()
+                e?.sync(this)
+                repaint()
+            })
+            earthPanel.addView(Ui.text(this, "أضواء المدن بالليل (يُحفظ)", 12f, grey).apply { setPadding(0, dp(10), 0, 0) })
+            earthPanel.addView(chipRow(listOf("1" to "💡 تشغيل", "0" to "إطفاء"), lightChips) { k ->
+                curLights = k
+                Core.prefs(this).edit().putBoolean("earth_lights", k == "1").apply()
                 e?.sync(this)
                 repaint()
             })

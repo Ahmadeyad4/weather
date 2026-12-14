@@ -36,11 +36,6 @@ import kotlin.random.Random
  * are decoded on a background thread the first time.
  */
 class EarthScene {
-    companion object {
-        /** false = the night side is the (sharper) day picture under a thin dark blue layer; true = adds the blurrier city-lights picture on top. */
-        private const val CITY_LIGHTS = false
-    }
-
     // ---------------------------------------------------------------- pictures
     private class Tex(val w: Int, val h: Int, val px: IntArray)
 
@@ -52,13 +47,26 @@ class EarthScene {
     @Volatile private var loading = false
     @Volatile private var loaded = false
 
+    /** Setting "earth_lights": false = the night side is the (sharper) day picture under a thin dark blue layer; true = adds the city lights. */
+    @Volatile private var lights = false
+    @Volatile private var nightLoading = false
+
     private fun decode(c: Context, name: String): Bitmap? = try {
         c.assets.open("earth/$name").use { BitmapFactory.decodeStream(it) }
     } catch (e: Throwable) { null }
 
+    private fun decodeTex(c: Context, name: String): Tex? {
+        val b = decode(c, name) ?: return null
+        val a = IntArray(b.width * b.height)
+        b.getPixels(a, 0, b.width, 0, 0, b.width, b.height)
+        val t = Tex(b.width, b.height, a)
+        b.recycle()
+        return t
+    }
+
     private fun load(c: Context) {
         val d = decode(c, "day.jpg")
-        val n = if (CITY_LIGHTS) decode(c, "night.jpg") else null
+        val n = if (lights) decode(c, "night.jpg") else null
         val cl = decode(c, "clouds.jpg")
         if (d != null) {
             val a = IntArray(d.width * d.height)
@@ -182,6 +190,20 @@ class EarthScene {
         if (fs != fixedSun) {
             fixedSun = fs
             dirty = true
+        }
+        val lt = p.getBoolean("earth_lights", false)
+        if (lt != lights) {
+            lights = lt
+            dirty = true
+        }
+        if (lights && loaded && night == null && !nightLoading) {
+            // the city lights were switched on after the globe was loaded: fetch just that picture
+            nightLoading = true
+            val app = c.applicationContext
+            Thread {
+                try { night = decodeTex(app, "night.jpg"); dirty = true } catch (e: Throwable) {}
+                nightLoading = false
+            }.start()
         }
         val l = Fx.saverOn(c)
         if (l != lite) {
@@ -562,7 +584,7 @@ class EarthScene {
                 var lb = 0f
                 if (dayF < 1f) {
                     var nr = 0f
-                    if (nt != null) {
+                    if (lights && nt != null) {
                         tex(nt, u, v, nrgb)
                         nr = nrgb[0]
                     }

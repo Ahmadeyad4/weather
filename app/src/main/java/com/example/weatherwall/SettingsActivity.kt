@@ -147,7 +147,7 @@ class SettingsActivity : Activity() {
             .setPositiveButton("إعادة ضبط") { _, _ ->
                 val e = p().edit()
                 listOf(
-                    "rain_style", "tod", "dim", "dust_on", "lightning", "saver", "farm_on", "earth_on", "earth_view", "earth_fixed", "sound", "snd_vol",
+                    "rain_style", "tod", "dim", "dust_on", "lightning", "saver", "farm_on", "earth_on", "earth_view", "earth_fixed", "earth_lights", "sound", "snd_vol",
                     "quiet_on", "quiet_from", "quiet_to", "wunit", "unit", "home", "src", "src_used"
                 ).forEach { e.remove(it) }
                 e.putString("last", "").apply()
@@ -232,7 +232,7 @@ class SettingsActivity : Activity() {
         val opts = listOf(
             Triple(0, "كرة كاملة", "الكرة كاملة وسط الشاشة مع هالة زرقاء"),
             Triple(1, "الأفق", "كرة عملاقة تحتك وحافتها المضيئة تنحني بالأعلى مثل آيفون"),
-            Triple(2, "مائلة بأضواء المدن", "قريبة ومائلة على أوروبا وأفريقيا بأضواء الليل")
+            Triple(2, "مائلة", "كرة ضخمة مائلة فوق منتصف الشاشة بتوهج الغلاف الجوي، وموقعك ظاهر عليها")
         )
         return opts.map { o ->
             row((if (o.first == cur) "●  " else "○  ") + o.second, o.third) {
@@ -389,6 +389,9 @@ class SettingsActivity : Activity() {
                     section("☀️  الإضاءة", listOf(
                         switchRow("إضاءة نهارية ثابتة", "تشغيلها يخلي الكرة مضيئة دائماً. إطفاؤها يتبع الليل والنهار الحقيقي (الافتراضي)", p().getBoolean("earth_fixed", false)) { v ->
                             p().edit().putBoolean("earth_fixed", v).apply()
+                        },
+                        switchRow("أضواء المدن بالليل", "تظهر أضواء المدن على الجانب المظلم. إطفاؤها يخلي الليل طبقة زرقاء خفيفة فوق صورة النهار الأوضح (الافتراضي)", p().getBoolean("earth_lights", false)) { v ->
+                            p().edit().putBoolean("earth_lights", v).apply()
                         }
                     ))
                 }
