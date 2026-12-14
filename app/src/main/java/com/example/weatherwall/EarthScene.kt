@@ -1,5 +1,7 @@
 package com.example.weatherwall
 
+// earth-v3: thin halo, 3 stars, dim night side, bigger tilted globe
+
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
