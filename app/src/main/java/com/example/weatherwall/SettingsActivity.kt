@@ -147,7 +147,7 @@ class SettingsActivity : Activity() {
             .setPositiveButton("إعادة ضبط") { _, _ ->
                 val e = p().edit()
                 listOf(
-                    "rain_style", "tod", "dim", "dust_on", "lightning", "saver", "farm_on", "earth_on", "sound", "snd_vol",
+                    "rain_style", "tod", "dim", "dust_on", "lightning", "saver", "farm_on", "earth_on", "earth_view", "sound", "snd_vol",
                     "quiet_on", "quiet_from", "quiet_to", "wunit", "unit", "home", "src", "src_used"
                 ).forEach { e.remove(it) }
                 e.putString("last", "").apply()
@@ -225,6 +225,22 @@ class SettingsActivity : Activity() {
             runOnUiThread { if (!isFinishing && bmp != null) iv.setImageBitmap(bmp) }
         }.start()
         return wrap
+    }
+
+    private fun earthViewRows(): List<View> {
+        val cur = p().getInt("earth_view", 0)
+        val opts = listOf(
+            Triple(0, "كرة كاملة", "الكرة كاملة وسط الشاشة مع هالة زرقاء"),
+            Triple(1, "الأفق", "كرة عملاقة تحتك وحافتها المضيئة تنحني بالأعلى مثل آيفون"),
+            Triple(2, "مائلة بأضواء المدن", "قريبة ومائلة على أوروبا وأفريقيا بأضواء الليل")
+        )
+        return opts.map { o ->
+            row((if (o.first == cur) "●  " else "○  ") + o.second, o.third) {
+                p().edit().putInt("earth_view", o.first).apply()
+                toast("تم اختيار: " + o.second)
+                build()
+            }
+        }
     }
 
     private fun styleRows(): List<View> {
@@ -368,6 +384,7 @@ class SettingsActivity : Activity() {
             "effects" -> {
                 header("المؤثرات") { page = null; build(true) }
                 val todOn = Fx.todOn(this)
+                if (Fx.earthOn(this)) section("🌍  شكل الكرة الأرضية", earthViewRows())
                 section("شكل المطر", styleRows())
                 section("خيارات إضافية", listOf(
                     switchRow("تدرّج الوقت", "تغمق بالليل وتتلوّن عند الفجر والغروب", todOn) { v ->

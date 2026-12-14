@@ -83,6 +83,10 @@ class EarthScene {
     private var userLon = Core.DEF_LON.toDouble()
     private var lite = false
 
+    /** 0 = whole globe, 1 = horizon (huge globe, curved edge on top), 2 = tilted close view of Europe and Africa at night. */
+    private var view = 0
+    private var camRoll = 0.0
+
     /** 0 = whole globe, 1 = zoomed in to half of it. */
     private var zoom = 0f
     private var zoomTarget = 0f
@@ -137,6 +141,11 @@ class EarthScene {
         if (la != userLat || lo != userLon) {
             userLat = la
             userLon = lo
+            dirty = true
+        }
+        val vw = p.getInt("earth_view", 0).coerceIn(0, 2)
+        if (vw != view) {
+            view = vw
             dirty = true
         }
         val l = Fx.saverOn(c)
@@ -296,19 +305,26 @@ class EarthScene {
     private fun layout(w: Int, h: Int) {
         val u = min(w, h).toFloat()
         val e = ease(zoom)
-        camR = u * (0.44f + (1.15f - 0.44f) * e)
-        camCx = w / 2f
-        camCy = h * (0.46f + (0.80f - 0.46f) * e)
+        val baseR = when (view) { 1 -> 1.15f; 2 -> 0.78f; else -> 0.44f }
+        val baseCy = when (view) { 1 -> 0.80f; 2 -> 0.64f; else -> 0.52f }
+        camR = u * (baseR + (1.15f - baseR) * e)
+        camCx = w / 2f + (if (view == 2) w * 0.10f * (1f - e) else 0f)
+        camCy = h * (baseCy + (0.80f - baseCy) * e)
         // the whole globe sways a little; zoomed in it holds still on the place
         val sway = (1f - e)
-        val farLat = userLat * 0.55 + 3.0 * sin(t * 0.048) * sway
-        val farLon = userLon + 14.0 * sin(t * 0.07) * sway
-        // zoomed: the place sits above the centre of the globe, at 55% of the screen height
         val yLoc = h * 0.55f
         val k = ((camCy - yLoc) / camR).coerceIn(-0.95f, 0.95f)
         val nearLat = userLat - Math.toDegrees(asin(k.toDouble()))
+        val farLat: Double
+        val farLon: Double
+        when (view) {
+            1 -> { farLat = nearLat; farLon = userLon + 3.0 * sin(t * 0.05) * sway }
+            2 -> { farLat = 24.0 + 2.0 * sin(t * 0.048) * sway; farLon = 14.0 + 6.0 * sin(t * 0.06) * sway }
+            else -> { farLat = userLat * 0.55 + 3.0 * sin(t * 0.048) * sway; farLon = userLon + 14.0 * sin(t * 0.07) * sway }
+        }
         camLat = (farLat + (nearLat - farLat) * e).coerceIn(-85.0, 85.0)
         camLon = farLon + (userLon - farLon) * e
+        camRoll = (if (view == 2) -0.42 else 0.0) * (1f - e)
     }
 
     private fun tex(tx: Tex, u: Float, v: Float, out: FloatArray) {
@@ -399,6 +415,8 @@ class EarthScene {
         val vx = (cos(ulat) * cos(ulon)).toFloat()
         val vy = (cos(ulat) * sin(ulon)).toFloat()
         val vz = sin(ulat).toFloat()
+        val crl = cos(camRoll).toFloat()
+        val srl = sin(camRoll).toFloat()
         val cosNear = cos(24.0 * d2r).toFloat()
         val cosCore = cos(5.0 * d2r).toFloat()
         val oc = overcast
@@ -426,9 +444,11 @@ class EarthScene {
                 val z = sqrt(1f - r2)
                 val r = sqrt(r2)
                 // the point of the globe under this pixel
-                val px = x * ex + y * ux + z * nx
-                val py = x * ey + y * uy + z * ny
-                val pz = y * uz + z * nz
+                val xq = x * crl - y * srl
+                val yq = x * srl + y * crl
+                val px = xq * ex + yq * ux + z * nx
+                val py = xq * ey + yq * uy + z * ny
+                val pz = yq * uz + z * nz
                 val lat = fastAtan2(pz, sqrt(max(0f, 1f - pz * pz)))
                 val lon = fastAtan2(py, px)
                 val u = lon * invTwoPi + 0.5f
@@ -471,10 +491,10 @@ class EarthScene {
                         tex(nt, u, v, nrgb)
                         nr = nrgb[0]
                     }
-                    val lights = ((nr - 0.07f) * 4.5f).coerceIn(0f, 1f) * 1.25f
+                    val lights = ((nr - 0.07f) * 4.5f).coerceIn(0f, 1f) * 1.7f
                     val nrc = dr * 0.030f + 0.003f + lights
-                    val ngc = dg * 0.045f + 0.006f + lights * 0.72f
-                    val nbc = db * 0.085f + 0.016f + lights * 0.38f
+                    val ngc = dg * 0.045f + 0.006f + lights * 0.60f
+                    val nbc = db * 0.085f + 0.016f + lights * 0.20f
                     lr = nrc; lg = ngc; lb = nbc
                     cr = lr * (1f - dayF) + cr * dayF
                     cg = lg * (1f - dayF) + cg * dayF
@@ -513,10 +533,17 @@ class EarthScene {
                 }
                 // thin blue air along the edge, brighter on the sunny side
                 val fr = (1f - z)
-                val air = fr * fr * fr * 0.95f * (ss(-0.5f, 0.5f, ndl) * 0.8f + 0.2f)
+                val sunSide = ss(-0.5f, 0.5f, ndl) * 0.8f + 0.2f
+                val air = fr * fr * fr * 0.95f * sunSide
                 cr += 0.30f * air
                 cg += 0.55f * air
                 cb += 1.00f * air
+                // a thin, bright cyan-white rim right at the edge
+                val f3 = fr * fr * fr
+                val rim = f3 * f3 * fr * fr * 1.6f * sunSide
+                cr += 0.55f * rim
+                cg += 0.80f * rim
+                cb += 1.00f * rim
 
                 val ri = (cr * 255f).toInt().coerceIn(0, 255)
                 val gi = (cg * 255f).toInt().coerceIn(0, 255)
@@ -532,7 +559,7 @@ class EarthScene {
     }
 
     private fun ensureGlobe(w: Int, h: Int) {
-        val maxW = (if (lite) 240 else 340).coerceAtMost(w)
+        val maxW = (if (lite) 300 else 420).coerceAtMost(w)
         val maxH = ((maxW.toLong() * h) / w).toInt().coerceAtLeast(1) + 1
         if (globe != null && gw == maxW && gh == maxH) return
         globe?.recycle()
@@ -563,14 +590,14 @@ class EarthScene {
         if (abs(R - haloR) > 0.5f || abs(camCy - haloCy) > 0.5f) {
             haloR = R
             haloCy = camCy
-            val big = R * 1.22f
+            val big = R * 1.26f
             haloPaint.shader = RadialGradient(
                 camCx, camCy, big,
-                intArrayOf(0x00000000, 0x00000000, Color.argb(165, 70, 140, 255), Color.argb(46, 50, 110, 255), 0x00000000),
-                floatArrayOf(0f, 0.80f, 0.82f, 0.90f, 1f), Shader.TileMode.CLAMP
+                intArrayOf(0x00000000, 0x00000000, Color.argb(235, 120, 200, 255), Color.argb(110, 60, 130, 255), Color.argb(34, 40, 90, 255), 0x00000000),
+                floatArrayOf(0f, 0.80f, 0.82f, 0.87f, 0.94f, 1f), Shader.TileMode.CLAMP
             )
         }
-        cv.drawCircle(camCx, camCy, R * 1.22f, haloPaint)
+        cv.drawCircle(camCx, camCy, R * 1.26f, haloPaint)
 
         // the globe itself, redrawn only when something changed (the clouds and the sway are slow)
         val ready = loaded && day != null
@@ -626,8 +653,12 @@ class EarthScene {
         val ux = -sin(p0) * cos(l0)
         val uy = -sin(p0) * sin(l0)
         val uz = cos(p0)
-        val x = camCx + ((vx * ex + vy * ey) * camR).toFloat()
-        val y = camCy - ((vx * ux + vy * uy + vz * uz) * camR).toFloat()
+        val xs = ((vx * ex + vy * ey)).toFloat()
+        val ys = ((vx * ux + vy * uy + vz * uz)).toFloat()
+        val cq = cos(camRoll).toFloat()
+        val sq = sin(camRoll).toFloat()
+        val x = camCx + (xs * cq + ys * sq) * camR
+        val y = camCy - (-xs * sq + ys * cq) * camR
         val dens = w / 540f
         val u = dens * 1.0f
         // two rings, half a period apart
