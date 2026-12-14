@@ -1,6 +1,6 @@
 package com.example.weatherwall
 
-// earth-v5 (time preview),  earth-v4 (finer, softer lights): thin halo, 3 stars, dim night side, bigger tilted globe
+// earth-v6 (static globe, closer zoom), earth-v5 (time preview),  earth-v4 (finer, softer lights): thin halo, 3 stars, dim night side, bigger tilted globe
 
 import android.content.Context
 import android.graphics.Bitmap
@@ -241,8 +241,6 @@ class EarthScene {
         val dt = ((now - clock) / 1000f).coerceIn(0f, 0.2f)
         clock = now
         t += dt
-        cloudShift += dt * 0.0004f
-        if (cloudShift > 1f) cloudShift -= 1f
         if (now - sunAt > 20000L || sunAt == 0L) {
             updateSun(now + timeOffsetMs)
             dirty = true
@@ -336,11 +334,11 @@ class EarthScene {
         val e = ease(zoom)
         val baseR = when (view) { 1 -> 1.15f; 2 -> 0.78f; else -> 0.47f }
         val baseCy = when (view) { 1 -> 0.80f; 2 -> 0.64f; else -> 0.54f }
-        camR = u * (baseR + (1.15f - baseR) * e)
+        camR = u * (baseR + (2.4f - baseR) * e)
         camCx = w / 2f + (if (view == 2) w * 0.10f * (1f - e) else 0f)
         camCy = h * (baseCy + (0.80f - baseCy) * e)
         // the whole globe sways a little; zoomed in it holds still on the place
-        val sway = (1f - e)
+        val sway = 0f // the globe holds still
         val yLoc = h * 0.55f
         val k = ((camCy - yLoc) / camR).coerceIn(-0.95f, 0.95f)
         val nearLat = userLat - Math.toDegrees(asin(k.toDouble()))
@@ -642,7 +640,7 @@ class EarthScene {
         if (ready) {
             ensureGlobe(w, h)
             val now = System.currentTimeMillis()
-            val gap = if (animating) 0L else if (zoom > 0.5f) 260L else 160L
+            val gap = if (animating) 0L else 20000L
             if (dirty || now - lastRender >= gap) {
                 val q = if (animating) 0.6f else 1f
                 val bw = max(8, (gw * q).toInt())
@@ -671,8 +669,7 @@ class EarthScene {
     /** A small, simple mark on the person's place: a bright dot with two slow rings that spread out and fade. */
     private fun marker(cv: Canvas, w: Int) {
         val e = ease(zoom)
-        val a = ss(0.35f, 0.9f, e)
-        if (a <= 0.01f) return
+        val a = 0.85f + 0.15f * ss(0.35f, 0.9f, e)
         val d2r = PI / 180.0
         val p0 = camLat * d2r
         val l0 = camLon * d2r
@@ -698,7 +695,7 @@ class EarthScene {
         val x = camCx + (xs * cq + ys * sq) * camR
         val y = camCy - (-xs * sq + ys * cq) * camR
         val dens = w / 540f
-        val u = dens * 1.0f
+        val u = dens * (0.75f + 0.25f * e)
         // two rings, half a period apart
         paint.style = Paint.Style.STROKE
         for (k in 0..1) {
