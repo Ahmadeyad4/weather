@@ -38,6 +38,12 @@ class FarmScene {
         var dir = 1f
         var phase = 0f
         var moving = false
+        var ix = 0f          // indoor position (units from the house centre)
+        var itx = 0f
+        var idir = 1f
+        var exiting = false
+        var round = false    // goes out for an animal round after leaving the house
+        var stage = 0        // animal round: 1 to coop, 2 at coop, 3 to kennel, 4 at kennel, 5 home
         val speed = when {
             kind < 4 -> 20f
             kind == 4 -> 28f
@@ -68,6 +74,16 @@ class FarmScene {
         floatArrayOf(0.82f, 0.74f, 12f), floatArrayOf(0.30f, 0.69f, 12f)
     )
     private val dogSpots = arrayOf(floatArrayOf(0.2f, 0.80f), floatArrayOf(0.4f, 0.90f), floatArrayOf(0.14f, 0.72f))
+
+    // indoor stations: x (units from the house centre), facing, activity
+    // 20 stoke the fire, 21 cook, 22 set the table, 24 knit, 6 sit
+    private fun st(x: Float, d: Float, act: Int) = floatArrayOf(x, d, act.toFloat())
+    private val homeSpots = arrayOf(
+        arrayOf(st(-33f, -1f, 20), st(-33f, -1f, 20), st(-24f, -1f, 6), st(-24f, -1f, 6)),
+        arrayOf(st(38f, 1f, 21), st(38f, 1f, 21), st(24f, 1f, 22), st(-6f, -1f, 24)),
+        arrayOf(st(-33f, -1f, 20), st(8f, 1f, 6), st(8f, 1f, 6), st(24f, 1f, 22)),
+        arrayOf(st(24f, 1f, 22), st(38f, 1f, 21), st(-6f, -1f, 24), st(8f, 1f, 6))
+    )
 
     private val doorX = 0.5f
     private val doorY = 0.655f
@@ -107,6 +123,7 @@ class FarmScene {
     private var badNow = false
     private var ov = 0f
     private var snowAmt = 0f
+    private var cut = 0f   // 0 = solid front wall, 1 = open cutaway showing the room
 
     private val starX = FloatArray(45)
     private val starY = FloatArray(45)
@@ -229,11 +246,14 @@ class FarmScene {
         if (!started) {
             started = true
             for (a in actors) {
+                a.inside = false
                 choose(a)
                 a.x = a.tx
                 a.y = a.ty
                 a.inside = a.wantHide
+                if (a.inside) { a.ix = 0f; a.itx = 0f; a.timer = 0.3f }
             }
+            cut = if (actors.any { it.kind <= 4 && it.inside }) 1f else 0f
             lastMode = mode
         }
         if (mode != lastMode) {
@@ -245,7 +265,7 @@ class FarmScene {
             a.timer -= dt
             if (a.timer <= 0f) choose(a)
             if (a.inside) {
-                a.moving = false
+                if (a.kind <= 4) indoorStep(a, dt) else a.moving = false
                 continue
             }
             val dx = (a.tx - a.x) * W
@@ -260,9 +280,81 @@ class FarmScene {
                 a.phase += dt * a.speed / 10f * run
             } else {
                 a.moving = false
-                if (a.wantHide) a.inside = true
+                if (a.stage == 1 || a.stage == 3) { a.stage++; a.timer = 4f + rnd.nextFloat() * 2.5f }
+                if (a.wantHide) {
+                    a.inside = true
+                    if (a.kind <= 4) { a.ix = 0f; a.itx = 0f; a.stage = 0; a.exiting = false; a.timer = 0.6f }
+                }
             }
         }
+        val tgt = if (actors.any { it.kind <= 4 && it.inside }) 1f else 0f
+        cut += (tgt - cut).coerceIn(-dt * 3f, dt * 3f)
+    }
+
+    /** Walks an indoor actor to its station; at the door it steps back outside. */
+    private fun indoorStep(a: Actor, dt: Float) {
+        val d = a.itx - a.ix
+        if (abs(d) > 0.8f) {
+            val m = min(a.speed * 0.9f * dt, abs(d))
+            a.ix += if (d > 0f) m else -m
+            a.dir = if (d > 0f) 1f else -1f
+            a.moving = true
+            a.phase += dt * a.speed / 10f
+        } else {
+            a.moving = false
+            a.ix = a.itx
+            if (a.exiting) {
+                a.exiting = false
+                a.inside = false
+                a.wantHide = false
+                a.x = doorX
+                a.y = doorY
+                a.timer = 0.05f
+                if (a.round) { a.round = false; startRound(a) }
+            } else {
+                a.dir = a.idir
+            }
+        }
+    }
+
+    private fun startRound(a: Actor) {
+        a.stage = 1
+        a.wantHide = false
+        a.tx = coopX - 0.06f
+        a.ty = coopY + 0.045f
+        a.act = 2
+        a.timer = 90f
+    }
+
+    private fun doRound(a: Actor) {
+        when (a.stage) {
+            2 -> { a.stage = 3; a.tx = kennelX + 0.065f; a.ty = kennelY + 0.04f; a.act = 15; a.timer = 90f }
+            4 -> { a.stage = 5; a.tx = doorX; a.ty = doorY; a.wantHide = true; a.act = 0; a.timer = 90f }
+            else -> a.timer = 90f
+        }
+    }
+
+    private fun chooseIndoor(a: Actor) {
+        val k = a.kind
+        a.timer = 6f + rnd.nextFloat() * 7f
+        a.exiting = false
+        if (k == 4) {
+            if (mode == 1) { a.itx = -50f; a.idir = 1f; a.act = 12 }
+            else { a.exiting = true; a.itx = 0f; a.act = 0 }
+            return
+        }
+        if (mode != 1 && rnd.nextFloat() < 0.5f) { a.exiting = true; a.itx = 0f; a.act = 0; return }
+        if (k == 2 && mode == 1 && cond != "storm" && rnd.nextFloat() < 0.3f) {
+            a.exiting = true; a.round = true; a.itx = 0f; a.act = 0
+            return
+        }
+        val list = homeSpots[k]
+        for (n in 0 until 4) {
+            val sp = list[rnd.nextInt(list.size)]
+            val busy = actors.any { it !== a && it.inside && it.kind <= 3 && abs(it.itx - sp[0]) < 11f }
+            if (!busy) { a.itx = sp[0]; a.idir = sp[1]; a.act = sp[2].toInt(); return }
+        }
+        a.timer = 2.5f
     }
 
     private fun leave(a: Actor) {
@@ -278,6 +370,8 @@ class FarmScene {
     private fun choose(a: Actor) {
         val k = a.kind
         a.timer = 5f + rnd.nextFloat() * 9f
+        if (a.inside && k <= 4) { chooseIndoor(a); return }
+        if (a.stage > 0) { doRound(a); return }
         when {
             k < 4 -> {
                 if (mode == 1) {
@@ -287,7 +381,6 @@ class FarmScene {
                     a.act = 0
                     return
                 }
-                leave(a)
                 a.wantHide = false
                 if (mode == 2) {
                     a.tx = 0.19f + 0.05f * k
@@ -295,6 +388,24 @@ class FarmScene {
                     a.act = 7
                     return
                 }
+                // some time indoors: the grandfather at the fire when it is cold, the women cooking at meal time
+                val cold = season == 3 || snowAmt > 0.3f || dark > 0.3f
+                val meal = minute in 650..790 || minute in 1000..1150
+                val home = when (k) {
+                    0 -> if (cold) 0.4f else 0.1f
+                    1 -> if (meal) 0.7f else 0.12f
+                    3 -> if (meal) 0.5f else 0.1f
+                    else -> 0f
+                }
+                if (rnd.nextFloat() < home) {
+                    a.wantHide = true
+                    a.tx = doorX
+                    a.ty = doorY
+                    a.act = 0
+                    a.timer = 30f
+                    return
+                }
+                if (k == 2 && rnd.nextFloat() < 0.3f) { startRound(a); return }
                 val list = spots[k]
                 val sp = list[rnd.nextInt(list.size)]
                 a.tx = sp[0]
@@ -302,11 +413,18 @@ class FarmScene {
                 var act = sp[2].toInt()
                 if (act == 1 && snowAmt > 0.3f) act = 8
                 a.act = act
+                a.timer = 4f + rnd.nextFloat() * 6f
             }
             k == 4 -> {
+                if (mode == 1) {
+                    a.wantHide = true
+                    a.tx = doorX + 0.03f
+                    a.ty = doorY
+                    a.act = 0
+                    return
+                }
                 a.wantHide = false
                 when (mode) {
-                    1 -> { a.tx = 0.57f; a.ty = 0.668f; a.act = 12 }
                     2 -> { a.tx = 0.27f; a.ty = 0.775f; a.act = 12 }
                     else -> {
                         val sp = catSpots[rnd.nextInt(catSpots.size)]
@@ -401,6 +519,7 @@ class FarmScene {
         coop(cv)
         bench(cv)
         house(cv)
+        if (cut > 0.01f) room(cv)
 
         order.clear()
         for (a in actors) if (!a.inside) order.add(a)
@@ -763,32 +882,159 @@ class FarmScene {
     }
 
     private fun lit(cv: Canvas) {
+        val cx = W * 0.5f
+        val hy = H * houseY
+        if (cut > 0.02f) {
+            // warm light from the fire and the stove falls over the whole room
+            val k = cut * (0.3f + 0.7f * max(dark, ov))
+            rect(cv, cx - 71f * u, hy - 62f * u, cx + 71f * u, hy - 1.5f * u, Color.argb((k * 40f).toInt(), 255, 170, 80))
+            circ(cv, cx - 55f * u, hy - 20f * u, 22f * u, Color.argb((cut * 36f).toInt(), 255, 150, 60))
+        }
         val on = dark > 0.3f || badNow || ov > 0.6f
-        if (!on) return
+        if (!on || cut > 0.5f) return
         val glow = Color.argb(55, 255, 210, 110)
         for (w in arrayOf(winL, winR)) {
             if (dark > 0.3f) circ(cv, (w.left + w.right) / 2f, (w.top + w.bottom) / 2f, 34f * u, Color.argb(24, 255, 200, 100))
             rect(cv, w.left, w.top, w.right, w.bottom, rgb(255, 220, 120))
             rect(cv, w.left, w.top, w.right, w.bottom, glow)
         }
-        // people inside, seen as silhouettes
-        for (a in actors) {
-            if (a.kind > 3 || !a.inside) continue
-            val w = if (a.kind % 2 == 0) winL else winR
-            val cxw = (w.left + w.right) / 2f + (if (a.kind < 2) -5f else 5f) * u
-            val bob = sin(clock * 1.3f + a.kind) * 0.8f * u
-            val c = Color.argb(215, 92, 58, 40)
-            circ(cv, cxw, w.top + 10f * u + bob, 4.4f * u, c)
-            rf.set(cxw - 7f * u, w.top + 14f * u + bob, cxw + 7f * u, w.bottom + 6f * u)
-            fill(c)
-            cv.drawOval(rf, p)
-        }
-        // window frames and mullions drawn again over the light
         val fc = rgb(120, 78, 52)
         for (w in arrayOf(winL, winR)) {
             line(cv, (w.left + w.right) / 2f, w.top, (w.left + w.right) / 2f, w.bottom, 1.2f * u, fc)
             line(cv, w.left, (w.top + w.bottom) / 2f, w.right, (w.top + w.bottom) / 2f, 1.2f * u, fc)
         }
+    }
+
+    /** The open cutaway of the house: the room with the fire, the stove, the table, and whoever is inside. */
+    private fun room(cv: Canvas) {
+        val cx = W * 0.5f
+        val hy = H * houseY
+        val l = cx - 71f * u
+        val r = cx + 71f * u
+        val t = hy - 62f * u
+        val b = hy - 1.5f * u
+        val fl = b - 10f * u
+        val wood = rgb(120, 78, 52)
+        val alpha = (cut * 255f).toInt().coerceIn(0, 255)
+        val layer = alpha < 250
+        if (layer) cv.saveLayerAlpha(l - 6f * u, t - 6f * u, r + 6f * u, hy + 3f * u, alpha)
+
+        // walls and floor
+        rect(cv, l - 4f * u, t - 4f * u, r + 4f * u, b + 3f * u, wood)
+        rect(cv, l, t, r, fl, rgb(240, 218, 176))
+        var sx = l + 7f * u
+        while (sx < r) { rect(cv, sx, t, sx + 1.3f * u, fl, rgb(232, 206, 162)); sx += 14f * u }
+        rect(cv, l, fl - 14f * u, r, fl, rgb(200, 156, 112))
+        rect(cv, l, fl - 15.2f * u, r, fl - 14f * u, wood)
+        rect(cv, l, t, r, t + 3.5f * u, rgb(104, 68, 46))
+        rect(cv, l, fl, r, b, rgb(158, 110, 74))
+        line(cv, l, fl + 3.4f * u, r, fl + 3.4f * u, 0.6f * u, rgb(132, 90, 60))
+        line(cv, l, fl + 6.8f * u, r, fl + 6.8f * u, 0.6f * u, rgb(132, 90, 60))
+        oval(cv, cx - 63f * u, fl + 2.2f * u, cx - 30f * u, b - 0.6f * u, rgb(178, 86, 78))
+        oval(cv, cx - 59f * u, fl + 3.4f * u, cx - 34f * u, b - 1.6f * u, rgb(216, 152, 98))
+
+        // fireplace
+        val stoke = actors.any { it.inside && it.act == 20 && !it.moving }
+        rect(cv, cx - 69f * u, fl - 40f * u, cx - 41f * u, fl, rgb(152, 144, 136))
+        var sy = fl - 34f * u
+        while (sy < fl) { line(cv, cx - 69f * u, sy, cx - 41f * u, sy, 0.7f * u, rgb(120, 112, 106)); sy += 8f * u }
+        rect(cv, cx - 71f * u, fl - 44f * u, cx - 39f * u, fl - 40f * u, wood)
+        rrect(cv, cx - 63f * u, fl - 31f * u, cx - 47f * u, fl + 1f * u, 6f * u, rgb(44, 26, 22))
+        line(cv, cx - 61f * u, fl - 2f * u, cx - 49f * u, fl - 5f * u, 3.2f * u, rgb(112, 72, 46))
+        line(cv, cx - 60f * u, fl - 5f * u, cx - 50f * u, fl - 1.5f * u, 3.2f * u, rgb(96, 60, 40))
+        val boost = if (stoke) 1.4f else 1f
+        for (i in 0 until 3) {
+            val fxm = cx + (-59f + i * 6f) * u
+            val h = (11f + 4f * sin(clock * 9f + i * 2.1f)) * u * boost
+            oval(cv, fxm - 3.8f * u, fl - 3f * u - h, fxm + 3.8f * u, fl - 1.5f * u, rgb(238, 108, 38))
+            oval(cv, fxm - 2.2f * u, fl - 3f * u - h * 0.62f, fxm + 2.2f * u, fl - 1.8f * u, rgb(255, 204, 80))
+        }
+        if (stoke) for (i in 0 until 5) {
+            val tt = (clock * 1.7f + i * 0.2f) % 1f
+            circ(cv, cx - 55f * u + sin(i * 3f + clock * 2f) * 5f * u, fl - 10f * u - tt * 20f * u, 0.9f * u, Color.argb(((1f - tt) * 255f).toInt(), 255, 200, 80))
+        }
+        // log basket beside the fire
+        oval(cv, cx - 43f * u, fl + 1.5f * u, cx - 36f * u, fl + 6.5f * u, rgb(170, 120, 70))
+        line(cv, cx - 42f * u, fl + 2.5f * u, cx - 37f * u, fl + 2f * u, 2f * u, rgb(120, 80, 52))
+
+        // picture on the wall
+        rrect(cv, cx - 31f * u, t + 10f * u, cx - 17f * u, t + 22f * u, 1.2f * u, wood)
+        rrect(cv, cx - 29.5f * u, t + 11.5f * u, cx - 18.5f * u, t + 20.5f * u, 0.8f * u, rgb(150, 190, 150))
+        circ(cv, cx - 24f * u, t + 17f * u, 2.2f * u, rgb(240, 220, 120))
+
+        // armchair
+        rrect(cv, cx - 19f * u, fl - 20f * u, cx - 13f * u, fl + 5f * u, 2.5f * u, rgb(156, 72, 66))
+        rrect(cv, cx - 33f * u, fl + 1f * u, cx - 13f * u, fl + 5.5f * u, 2f * u, rgb(176, 86, 78))
+        rect(cv, cx - 31f * u, fl + 5.5f * u, cx - 29f * u, fl + 7.5f * u, wood)
+        rect(cv, cx - 16f * u, fl + 5.5f * u, cx - 14f * u, fl + 7.5f * u, wood)
+
+        // door and clock
+        rect(cv, cx - 11f * u, fl - 38f * u, cx + 11f * u, fl + 2f * u, rgb(92, 58, 40))
+        rect(cv, cx - 9f * u, fl - 36f * u, cx + 9f * u, fl + 2f * u, rgb(138, 90, 60))
+        rect(cv, cx - 6f * u, fl - 32f * u, cx + 6f * u, fl - 18f * u, rgb(122, 78, 52))
+        rect(cv, cx - 6f * u, fl - 14f * u, cx + 6f * u, fl - 2f * u, rgb(122, 78, 52))
+        circ(cv, cx + 6.5f * u, fl - 17f * u, 1.3f * u, rgb(230, 200, 100))
+        val cy = t + 11f * u
+        circ(cv, cx, cy, 4.6f * u, wood)
+        circ(cv, cx, cy, 3.8f * u, rgb(250, 246, 236))
+        val mh = (minute % 60) / 60f * 6.2832f
+        val hh = (minute % 720) / 720f * 6.2832f
+        line(cv, cx, cy, cx + sin(mh) * 3.3f * u, cy - cos(mh) * 3.3f * u, 0.5f * u, rgb(50, 40, 40))
+        line(cv, cx, cy, cx + sin(hh) * 2.1f * u, cy - cos(hh) * 2.1f * u, 0.7f * u, rgb(50, 40, 40))
+
+        // window with curtains (shows the weather outside)
+        val gl = mix(rgb(158, 206, 234), rgb(30, 42, 78), (dark * 0.9f).coerceAtMost(1f))
+        val glr = mix(gl, rgb(110, 124, 140), ov * 0.6f)
+        rect(cv, cx + 13f * u, t + 9f * u, cx + 35f * u, t + 31f * u, wood)
+        rect(cv, cx + 15f * u, t + 11f * u, cx + 33f * u, t + 29f * u, glr)
+        if (cond == "rain" || cond == "storm") for (i in 0 until 4) {
+            val x = cx + (16.5f + i * 4.4f) * u
+            val yy = t + 11f * u + ((clock * 24f + i * 5f) % 16f) * u
+            line(cv, x, yy, x - 0.8f * u, yy + 3f * u, 0.5f * u, Color.argb(170, 200, 225, 255))
+        }
+        line(cv, cx + 24f * u, t + 11f * u, cx + 24f * u, t + 29f * u, 0.9f * u, wood)
+        line(cv, cx + 15f * u, t + 20f * u, cx + 33f * u, t + 20f * u, 0.9f * u, wood)
+        rect(cv, cx + 13f * u, t + 9f * u, cx + 17f * u, t + 31f * u, rgb(196, 92, 92))
+        rect(cv, cx + 31f * u, t + 9f * u, cx + 35f * u, t + 31f * u, rgb(196, 92, 92))
+
+        // stove with a pot
+        rect(cv, cx + 63f * u, t, cx + 66f * u, fl - 24f * u, rgb(62, 60, 64))
+        rect(cv, cx + 38f * u, fl - 42f * u, cx + 60f * u, fl - 40.5f * u, wood)
+        rrect(cv, cx + 40f * u, fl - 47f * u, cx + 44f * u, fl - 42f * u, 1f * u, rgb(220, 150, 80))
+        rrect(cv, cx + 46f * u, fl - 46f * u, cx + 50f * u, fl - 42f * u, 1f * u, rgb(120, 170, 110))
+        rrect(cv, cx + 52f * u, fl - 47f * u, cx + 56f * u, fl - 42f * u, 1f * u, rgb(200, 90, 90))
+        rrect(cv, cx + 46f * u, fl - 22f * u, cx + 68f * u, fl + 4f * u, 2f * u, rgb(84, 80, 84))
+        rect(cv, cx + 45f * u, fl - 24.5f * u, cx + 69f * u, fl - 22f * u, rgb(46, 44, 48))
+        rrect(cv, cx + 49f * u, fl - 13f * u, cx + 65f * u, fl + 1f * u, 1.5f * u, rgb(60, 58, 62))
+        rrect(cv, cx + 52f * u, fl - 10f * u, cx + 62f * u, fl - 2f * u, 1f * u, Color.argb(220, 230, 120, 50))
+        rrect(cv, cx + 49f * u, fl - 35f * u, cx + 59f * u, fl - 24.5f * u, 2f * u, rgb(156, 164, 174))
+        rect(cv, cx + 48f * u, fl - 36f * u, cx + 60f * u, fl - 35f * u, rgb(120, 128, 138))
+        for (i in 0 until 3) {
+            val tt = (clock * 0.5f + i * 0.33f) % 1f
+            circ(cv, cx + 54f * u + sin(tt * 5f + i) * 2f * u, fl - 38f * u - tt * 14f * u, (2f + 3f * tt) * u, Color.argb(((1f - tt) * 120f).toInt(), 245, 245, 248))
+        }
+
+        // stools
+        for (sc in floatArrayOf(-6f, 8f)) {
+            rrect(cv, cx + (sc - 5f) * u, fl + 1f * u, cx + (sc + 5f) * u, fl + 3.5f * u, 1f * u, rgb(170, 120, 78))
+            line(cv, cx + (sc - 3.5f) * u, fl + 3.5f * u, cx + (sc - 4f) * u, fl + 8f * u, 1.1f * u, wood)
+            line(cv, cx + (sc + 3.5f) * u, fl + 3.5f * u, cx + (sc + 4f) * u, fl + 8f * u, 1.1f * u, wood)
+        }
+
+        // the people (and the sleeping cat) inside
+        for (a in actors) if (a.inside && a.kind == 4) cat(cv, a, cx + a.ix * u, b - 3f * u, u * 0.9f)
+        for (a in actors) if (a.inside && a.kind <= 3) person(cv, a, cx + a.ix * u, b - 4f * u, u * 0.9f)
+
+        // table, in front of whoever sits or stands behind it
+        rrect(cv, cx + 12f * u, fl - 8f * u, cx + 38f * u, fl - 5.5f * u, 1f * u, rgb(182, 128, 82))
+        rect(cv, cx + 14f * u, fl - 5.5f * u, cx + 36f * u, fl - 2f * u, rgb(232, 226, 236))
+        rect(cv, cx + 14f * u, fl - 3.6f * u, cx + 36f * u, fl - 2.8f * u, rgb(206, 120, 120))
+        rect(cv, cx + 14f * u, fl - 2f * u, cx + 16f * u, fl + 7f * u, wood)
+        rect(cv, cx + 34f * u, fl - 2f * u, cx + 36f * u, fl + 7f * u, wood)
+        oval(cv, cx + 16f * u, fl - 11f * u, cx + 23f * u, fl - 7.6f * u, Color.WHITE)
+        oval(cv, cx + 17.2f * u, fl - 10.4f * u, cx + 21.8f * u, fl - 8.4f * u, rgb(224, 150, 80))
+        rrect(cv, cx + 28f * u, fl - 14f * u, cx + 31.5f * u, fl - 7.8f * u, 1f * u, rgb(90, 140, 190))
+        if (layer) cv.restore()
     }
 
     private fun smoke(cv: Canvas) {
@@ -830,7 +1076,7 @@ class FarmScene {
     private fun person(cv: Canvas, a: Actor, px: Float, py: Float, s: Float) {
         val L = looks[a.kind]
         val t = clock
-        val sit = a.act == 6 || a.act == 7
+        val sit = a.act == 6 || a.act == 7 || a.act == 24
         val sw = if (a.moving) sin(a.phase * 6f) else 0f
         var bob = if (a.moving) -abs(sin(a.phase * 6f)) * 1.3f else -sin(t * 1.7f + a.kind) * 0.3f
         if (a.act == 4 && !a.moving) bob = -abs(sin(t * 4f + a.kind)) * 4f
@@ -887,9 +1133,19 @@ class FarmScene {
                 5 -> { fx = 10f; fy = -17f }
                 6, 7 -> { bx = -8f; by = -18f; fx = 8f; fy = -18f }
                 11 -> { fx = 12f; fy = -29f; bx = 8f; by = -27f }
+                15 -> { fx = 14f; fy = -9f + sin(t * 5f) * 2f; bx = 8f; by = -16f }
+                20 -> { bx = -8f; by = -14f; fx = 13f + 2.5f * sin(t * 2.2f); fy = -15f + 2f * sin(t * 2.2f + 1f) }
+                21 -> { bx = -7f; by = -16f; fx = 12f + 2f * cos(t * 4f); fy = -22f + 1.5f * sin(t * 4f) }
+                22 -> { bx = 9f; by = -19f; fx = 11f; fy = -20f + sin(t * 2f) }
+                24 -> { bx = 6f; by = -18f + sin(t * 5f); fx = 9f; fy = -17f - sin(t * 5f) }
                 else -> { bx = -8.5f + sin(t * 1.5f + a.kind) * 0.5f; fx = 8.5f - sin(t * 1.5f + a.kind) * 0.5f }
             }
         }
+        // the son's animal round: an umbrella in the rain, a lantern in the dark
+        val onRound = a.kind == 2 && a.stage > 0
+        val umb = onRound && cond == "rain"
+        val lamp = onRound && !umb && dark > 0.35f
+        if (umb) { fx = 14f; fy = -26f } else if (lamp) { fx = 11f; fy = -19f }
         line(cv, -6.8f, -26.5f, bx, by, 3.6f, L.top)
         circ(cv, bx, by, 2f, L.skin)
         line(cv, 6.8f, -26.5f, fx, fy, 3.6f, L.top)
@@ -923,6 +1179,28 @@ class FarmScene {
                 oval(cv, fx - 4f, fy - 1f, fx + 6f, fy + 6f, rgb(170, 120, 70))
                 circ(cv, fx + 1f, fy - 1f, 1.6f, rgb(220, 60, 60))
                 circ(cv, fx + 4f, fy - 1f, 1.6f, rgb(230, 90, 60))
+            }
+            15 -> {
+                val tt = (t * 1.2f) % 1f
+                circ(cv, fx + 4f, fy - 6f - tt * 8f, 1.4f, Color.argb(((1f - tt) * 255f).toInt(), 240, 90, 120))
+            }
+            20 -> {
+                line(cv, fx, fy, fx + 9f, fy + 4f, 1.4f, rgb(70, 66, 70))
+                circ(cv, fx + 9.5f, fy + 4.3f, 1.2f, rgb(70, 66, 70))
+            }
+            21 -> {
+                line(cv, fx, fy, fx + 3f, fy - 8f, 1.3f, rgb(150, 108, 70))
+                circ(cv, fx + 3.4f, fy - 8.6f, 1.8f, rgb(150, 108, 70))
+            }
+            22 -> {
+                oval(cv, fx - 4.5f, fy - 2f, fx + 4.5f, fy + 1f, Color.WHITE)
+                circ(cv, fx, fy - 1.6f, 1.7f, rgb(224, 150, 80))
+            }
+            24 -> {
+                line(cv, bx, by, fx + 5f, fy - 8f, 0.9f, rgb(150, 108, 70))
+                line(cv, fx, fy, bx - 5f, by - 8f, 0.9f, rgb(150, 108, 70))
+                circ(cv, 9f, -6f, 3f, rgb(210, 80, 90))
+                line(cv, 9f, -8.5f, fx, fy, 0.5f, rgb(210, 80, 90))
             }
             11 -> {
                 val ang = -0.4f + 1.5f * sin(t * 3.5f)
@@ -984,6 +1262,21 @@ class FarmScene {
                     circ(cv, 8.5f, -49.5f, 1.5f, rgb(240, 90, 100))
                 }
             }
+        }
+        if (lamp) {
+            circ(cv, fx, fy + 4f, 16f, Color.argb(34, 255, 210, 110))
+            circ(cv, fx, fy + 4f, 8f, Color.argb(60, 255, 220, 130))
+            line(cv, fx, fy, fx, fy + 2f, 0.9f, rgb(70, 60, 50))
+            rrect(cv, fx - 2.6f, fy + 2f, fx + 2.6f, fy + 8f, 1f, rgb(255, 214, 110))
+            rect(cv, fx - 3f, fy + 1.5f, fx + 3f, fy + 2.6f, rgb(70, 60, 50))
+            rect(cv, fx - 3f, fy + 7.4f, fx + 3f, fy + 8.5f, rgb(70, 60, 50))
+        }
+        if (umb) {
+            line(cv, fx, fy, fx, -66f, 1.1f, rgb(90, 70, 60))
+            fill(rgb(214, 84, 84))
+            rf.set(-12f, -78f, 28f, -54f)
+            cv.drawArc(rf, 180f, 180f, true, p)
+            line(cv, -12f, -66f, 28f, -66f, 1f, rgb(150, 50, 50))
         }
         cv.restore()
     }
