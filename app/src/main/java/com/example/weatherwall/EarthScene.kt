@@ -323,8 +323,8 @@ class EarthScene {
             dirty = true
         }
         if (morph < 1f) {
-            // a bit under a second from one view to the other
-            morph = min(1f, morph + dtRaw / 0.8f)
+            // a little over half a second from one view to the other
+            morph = min(1f, morph + dtRaw / 0.6f)
             dirty = true
         }
         val d = zoomTarget - zoom
@@ -815,7 +815,7 @@ class EarthScene {
             val now = System.currentTimeMillis()
             val gap = if (animating || morph < 1f) 0L else 20000L
             if (dirty || now - lastRender >= gap) {
-                val q = if (morph < 1f) 0.7f else if (animating) 0.6f else 1f
+                val q = if (morph < 1f) 0.8f else if (animating) 0.6f else 1f
                 val bw = max(8, (gw * q).toInt())
                 val bh = max(8, ((bw.toLong() * h) / w).toInt() + 1).coerceAtMost(gh)
                 renderGlobe(w, h, bw, bh)
