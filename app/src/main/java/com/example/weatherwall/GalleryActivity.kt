@@ -195,7 +195,23 @@ class GalleryActivity : Activity() {
                         Ui.press(this) { choose(item) }
                     }
                     views.add(iv)
-                    cell.addView(iv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, cellH))
+                    val holder = FrameLayout(this)
+                    holder.addView(iv, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+                    if (item.kind == "e") {
+                        // the Earth's settings (shape, light, city lights) are one tap away, before the phone's own picker opens
+                        holder.addView(Ui.text(this, "⚙️", 20f).apply {
+                            background = Ui.card(this@GalleryActivity, Color.argb(190, 12, 18, 28), 18)
+                            setPadding(dp(10), dp(6), dp(10), dp(6))
+                            contentDescription = "إعدادات الكرة الأرضية"
+                            Ui.press(this) {
+                                Fx.chooseLive(this@GalleryActivity, "earth")
+                                startActivity(Intent(this@GalleryActivity, PreviewActivity::class.java))
+                            }
+                        }, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.END).apply {
+                            setMargins(dp(8), dp(8), dp(8), dp(8))
+                        })
+                    }
+                    cell.addView(holder, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, cellH))
                     cell.addView(Ui.text(this, item.name, 14f).apply {
                         gravity = Gravity.CENTER
                         setPadding(0, dp(6), 0, 0)
