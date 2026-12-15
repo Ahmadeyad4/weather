@@ -48,8 +48,11 @@ class RainWallpaperService : WallpaperService() {
 
         private val frame = object : Runnable {
             override fun run() {
+                val t0 = android.os.SystemClock.uptimeMillis()
                 drawFrame()
-                if (visible) handler.postDelayed(this, if (fx.lite) 66L else 33L)
+                // the time the drawing took counts toward the wait, so a slow frame is not followed by a pause on top of it
+                val wait = (if (fx.lite) 66L else 33L) - (android.os.SystemClock.uptimeMillis() - t0)
+                if (visible) handler.postDelayed(this, if (wait > 0L) wait else 0L)
             }
         }
 

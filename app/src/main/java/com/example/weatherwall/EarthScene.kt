@@ -268,6 +268,8 @@ class EarthScene {
     }
 
     fun release() {
+        pool?.shutdown()
+        pool = null
         loaded = false
         day = null
         night = null
@@ -312,7 +314,8 @@ class EarthScene {
     fun tick() {
         val now = System.currentTimeMillis()
         if (clock == 0L) clock = now
-        val dt = ((now - clock) / 1000f).coerceIn(0f, 0.2f)
+        val dtRaw = ((now - clock) / 1000f).coerceIn(0f, 0.5f)
+        val dt = dtRaw.coerceAtMost(0.2f)
         clock = now
         t += dt
         if (now - sunAt > 20000L || sunAt == 0L) {
@@ -321,7 +324,7 @@ class EarthScene {
         }
         if (morph < 1f) {
             // about 1.5 seconds from one view to the other
-            morph = min(1f, morph + dt / 1.5f)
+            morph = min(1f, morph + dtRaw / 1.2f)
             dirty = true
         }
         val d = zoomTarget - zoom
@@ -527,8 +530,22 @@ class EarthScene {
         return ((a * (1f - fx) + b * fx) * (1f - fy) + (c * (1f - fx) + d * fx) * fy) * (1f / 255f)
     }
 
-    private val rgb = FloatArray(3)
-    private val nrgb = FloatArray(3)
+    private val nThreads = max(1, min(4, Runtime.getRuntime().availableProcessors()))
+    private var pool: java.util.concurrent.ExecutorService? = null
+
+    /** Runs work(0) .. work(n-1) at the same time and waits until all are done. */
+    private fun runWork(n: Int, work: (Int) -> Unit) {
+        if (n <= 1) { work(0); return }
+        var p = pool
+        if (p == null) {
+            p = java.util.concurrent.Executors.newFixedThreadPool(n - 1) { r -> Thread(r).apply { isDaemon = true } }
+            pool = p
+        }
+        val fs = ArrayList<java.util.concurrent.Future<*>>(n)
+        for (k in 1 until n) fs.add(p!!.submit(Runnable { work(k) }))
+        work(0)
+        for (f in fs) try { f.get() } catch (e: Throwable) {}
+    }
 
     /** Paints the globe into the small picture. [bw]x[bh] is how much of it is used this time (smaller while flying). */
     private fun renderGlobe(w: Int, h: Int, bw: Int, bh: Int) {
@@ -589,7 +606,14 @@ class EarthScene {
         val yEnd = min(bh - 1, (cyb + rb).toInt() + 1)
         val invTwoPi = (1.0 / (2.0 * PI)).toFloat()
         val invPi = (1.0 / PI).toFloat()
-        for (j in yStart..yEnd) {
+        // the rows are shared out between a few threads (every pixel is independent), so the glide stays smooth
+        val sxl = sxf; val syl = syf; val szl = szf
+        val hxl = hx; val hyl = hy; val hzl = hz
+        val nT = if (yEnd - yStart < 60) 1 else nThreads
+        val work: (Int) -> Unit = { k ->
+        val rgb = FloatArray(3)
+        val nrgb = FloatArray(3)
+        for (j in (yStart + k)..yEnd step nT) {
             val y = (cyb - (j + 0.5f)) / rb
             val rem = 1f - y * y
             if (rem <= 0f) continue
@@ -613,7 +637,7 @@ class EarthScene {
                 val u = lon * invTwoPi + 0.5f
                 val v = 0.5f - lat * invPi
 
-                val ndl = px * sxf + py * syf + pz * szf
+                val ndl = px * sxl + py * syl + pz * szl
                 val dayF = ss(-0.10f, 0.32f, ndl)
                 tex(d, u, v, rgb)
                 // a livelier, warmer picture of the day: a little brighter, more colour, land a touch warmer
@@ -637,7 +661,7 @@ class EarthScene {
                         cr = cr * (1f - ol) + 0.10f * ol
                         cg = cg * (1f - ol) + 0.42f * ol
                         cb = cb * (1f - ol) + 0.62f * ol
-                        val hd = max(0f, px * hx + py * hy + pz * hz)
+                        val hd = max(0f, px * hxl + py * hyl + pz * hzl)
                         // broad, soft white glare of the sun on the sea
                         val h2 = hd * hd
                         val br = h2 * h2 * ocean * 0.6f
@@ -729,6 +753,8 @@ class EarthScene {
                 pix[j * stride + i] = ((ai * 255f).toInt() shl 24) or (ri shl 16) or (gi shl 8) or bi
             }
         }
+        }
+        runWork(nT, work)
         g.eraseColor(0)
         g.setPixels(pix, 0, stride, 0, 0, bw, bh)
         usedW = bw
@@ -782,9 +808,9 @@ class EarthScene {
         if (ready) {
             ensureGlobe(w, h)
             val now = System.currentTimeMillis()
-            val gap = if (animating) 0L else 20000L
+            val gap = if (animating || morph < 1f) 0L else 20000L
             if (dirty || now - lastRender >= gap) {
-                val q = if (animating) 0.6f else 1f
+                val q = if (morph < 1f) 0.5f else if (animating) 0.6f else 1f
                 val bw = max(8, (gw * q).toInt())
                 val bh = max(8, ((bw.toLong() * h) / w).toInt() + 1).coerceAtMost(gh)
                 renderGlobe(w, h, bw, bh)
