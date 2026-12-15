@@ -2,7 +2,9 @@ package com.example.weatherwall
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.app.KeyguardManager
 import android.app.WallpaperManager
+import android.content.Context
 import android.graphics.Canvas
 import android.os.Bundle
 import android.os.Handler
@@ -41,6 +43,8 @@ class RainWallpaperService : WallpaperService() {
         private var downY = 0f
         private var downT = 0L
         private var lastTap = 0L
+        private var lockedNow = false
+        private var lastLockCheck = 0L
 
         private val frame = object : Runnable {
             override fun run() {
@@ -85,11 +89,30 @@ class RainWallpaperService : WallpaperService() {
             return super.onCommand(action, x, y, z, extras, resultRequested)
         }
 
+        /**
+         * Lock screen or home screen? The Earth keeps a view for each; when the phone gets unlocked while the wallpaper
+         * is on screen the globe glides from the lock view to the home view. [force]: no glide, jump to the right view.
+         */
+        private fun checkLock(force: Boolean) {
+            if (!earthOn) return
+            val now = System.currentTimeMillis()
+            if (!force && now - lastLockCheck < 120L) return
+            lastLockCheck = now
+            val km = getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager ?: return
+            val l = try { km.isKeyguardLocked } catch (e: Throwable) { false }
+            if (force || l != lockedNow) {
+                val glide = !force && visible
+                lockedNow = l
+                earthScene.setLocked(l, glide)
+            }
+        }
+
         override fun onSurfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
             super.onSurfaceChanged(holder, format, width, height)
             fx.resize(width, height)
             loadBase()
             readCond(true)
+            checkLock(true)
         }
 
         override fun onVisibilityChanged(v: Boolean) {
@@ -98,6 +121,7 @@ class RainWallpaperService : WallpaperService() {
             if (v) {
                 loadBase()
                 readCond(true)
+                checkLock(true)
                 handler.post(frame)
             }
         }
@@ -155,6 +179,7 @@ class RainWallpaperService : WallpaperService() {
 
         private fun drawFrame() {
             readCond(false)
+            checkLock(false)
             val holder = surfaceHolder
             var cv: Canvas? = null
             try {

@@ -1,6 +1,6 @@
 package com.example.weatherwall
 
-// earth-v8 (slanted view like a phone's Earth wallpaper, livelier day colours, glowing air, soft glare), earth-v7 (static globe, original zoom), earth-v5 (time preview),  earth-v4 (finer, softer lights): thin halo, 3 stars, dim night side, bigger tilted globe
+// earth-v9 (separate globe view for the lock screen and the home screen, glides between them when the phone is unlocked), earth-v8 (slanted view like a phone's Earth wallpaper, livelier day colours, glowing air, soft glare), earth-v7 (static globe, original zoom), earth-v5 (time preview),  earth-v4 (finer, softer lights): thin halo, 3 stars, dim night side, bigger tilted globe
 
 import android.content.Context
 import android.graphics.Bitmap
@@ -103,6 +103,53 @@ class EarthScene {
     private var view = 0
     private var camRoll = 0.0
 
+    // lock screen / home screen: each has its own view; when the phone is unlocked the globe glides from one to the other
+    private var viewFrom = 0
+    private var morph = 1f          // 0 = still at viewFrom, 1 = arrived at view
+    private var locked = false
+    private var lockView = 0
+    private var homeView = 0
+    private var synced = false
+    private val camA = DoubleArray(6)
+    private val camB = DoubleArray(6)
+
+    /** Which view the globe should show for the current screen (lock or home). */
+    private fun targetView() = if (locked) lockView else homeView
+
+    private fun retarget(nv: Int, animate: Boolean) {
+        if (!animate) {
+            if (view != nv || morph < 1f) {
+                view = nv
+                viewFrom = nv
+                morph = 1f
+                dirty = true
+            }
+            return
+        }
+        if (nv == view) return
+        if (morph < 1f && nv == viewFrom) {
+            // turned around half way: glide back smoothly
+            viewFrom = view
+            view = nv
+            morph = 1f - morph
+        } else {
+            viewFrom = view
+            view = nv
+            morph = 0f
+        }
+        dirty = true
+    }
+
+    /** The phone went to the lock screen (false = unlocked, home screen). [animate]: glide to that screen's view. */
+    fun setLocked(l: Boolean, animate: Boolean) {
+        if (l == locked) {
+            if (!animate) retarget(targetView(), false)
+            return
+        }
+        locked = l
+        retarget(targetView(), animate)
+    }
+
     /** 0 = whole globe, 1 = zoomed in to half of it. */
     private var zoom = 0f
     private var zoomTarget = 0f
@@ -181,11 +228,11 @@ class EarthScene {
             userLon = lo
             dirty = true
         }
-        val vw = p.getInt("earth_view", 0).coerceIn(0, 2)
-        if (vw != view) {
-            view = vw
-            dirty = true
-        }
+        val old = p.getInt("earth_view", 0).coerceIn(0, 2)
+        lockView = p.getInt("earth_view_lock", old).coerceIn(0, 2)
+        homeView = p.getInt("earth_view_home", old).coerceIn(0, 2)
+        retarget(targetView(), synced)
+        synced = true
         val fs = p.getBoolean("earth_fixed", false)
         if (fs != fixedSun) {
             fixedSun = fs
@@ -272,6 +319,11 @@ class EarthScene {
             updateSun(now + timeOffsetMs)
             dirty = true
         }
+        if (morph < 1f) {
+            // about 1.5 seconds from one view to the other
+            morph = min(1f, morph + dt / 1.5f)
+            dirty = true
+        }
         val d = zoomTarget - zoom
         if (abs(d) > 0.0005f) {
             // fixed speed with a soft landing: about 1.3 seconds from end to end
@@ -356,25 +408,25 @@ class EarthScene {
         return k * k * (3f - 2f * k)
     }
 
-    // geometry of the current frame
-    private fun layout(w: Int, h: Int) {
+    // geometry of the camera for one view [vw] (the zoom to the person's place included): r, cx, cy, lat, lon, roll
+    private fun camFor(vw: Int, w: Int, h: Int, o: DoubleArray) {
         val u = min(w, h).toFloat()
         val e = ease(zoom)
         // the slanted view: a huge globe whose centre is below and a little beyond the right edge, so the edge slopes up
         // to the right and its highest point sits a little above the middle of the screen (42% from the top)
-        val baseR = when (view) { 1 -> 1.15f; 2 -> 1.2f; else -> 0.47f }
-        val baseCy = when (view) { 1 -> 0.80f; 2 -> 0.42f + 1.2f * u / h; else -> 0.54f }
-        camR = u * (baseR + (1.15f - baseR) * e)
-        camCx = w / 2f + (if (view == 2) w * 0.52f * (1f - e) else 0f)
-        camCy = h * (baseCy + (0.80f - baseCy) * e)
+        val baseR = when (vw) { 1 -> 1.15f; 2 -> 1.2f; else -> 0.47f }
+        val baseCy = when (vw) { 1 -> 0.80f; 2 -> 0.42f + 1.2f * u / h; else -> 0.54f }
+        val rr = u * (baseR + (1.15f - baseR) * e)
+        val cxx = w / 2f + (if (vw == 2) w * 0.52f * (1f - e) else 0f)
+        val cyy = h * (baseCy + (0.80f - baseCy) * e)
         // the whole globe sways a little; zoomed in it holds still on the place
         val sway = 0f // the globe holds still
         val yLoc = h * 0.55f
-        val k = ((camCy - yLoc) / camR).coerceIn(-0.95f, 0.95f)
+        val k = ((cyy - yLoc) / rr).coerceIn(-0.95f, 0.95f)
         val nearLat = userLat - Math.toDegrees(asin(k.toDouble()))
         val farLat: Double
         val farLon: Double
-        when (view) {
+        when (vw) {
             1 -> { farLat = nearLat; farLon = userLon + 3.0 * sin(t * 0.05) * sway }
             2 -> {
                 // turn the globe so that the person's place lands at 42% across and 62% down the screen
@@ -400,9 +452,30 @@ class EarthScene {
             }
             else -> { farLat = userLat * 0.55 + 3.0 * sin(t * 0.048) * sway; farLon = userLon + 14.0 * sin(t * 0.07) * sway }
         }
-        camLat = (farLat + (nearLat - farLat) * e).coerceIn(-85.0, 85.0)
-        camLon = farLon + (userLon - farLon) * e
-        camRoll = (when (view) { 0 -> -0.30; else -> 0.0 }) * (1f - e)
+        o[0] = rr.toDouble()
+        o[1] = cxx.toDouble()
+        o[2] = cyy.toDouble()
+        o[3] = (farLat + (nearLat - farLat) * e).coerceIn(-85.0, 85.0)
+        o[4] = farLon + (userLon - farLon) * e
+        o[5] = (when (vw) { 0 -> -0.30; else -> 0.0 }) * (1f - e)
+    }
+
+    // geometry of the current frame: the camera of the view, or a blend of two views while the globe glides
+    private fun layout(w: Int, h: Int) {
+        camFor(view, w, h, camB)
+        val o = camB
+        if (morph < 1f && viewFrom != view) {
+            camFor(viewFrom, w, h, camA)
+            val m = ease(morph).toDouble()
+            val dl = ((camB[4] - camA[4] + 540.0) % 360.0 + 360.0) % 360.0 - 180.0
+            for (n in 0..5) o[n] = if (n == 4) camA[4] + dl * m else camA[n] + (camB[n] - camA[n]) * m
+        }
+        camR = o[0].toFloat()
+        camCx = o[1].toFloat()
+        camCy = o[2].toFloat()
+        camLat = o[3]
+        camLon = o[4]
+        camRoll = o[5]
     }
 
     private fun tex(tx: Tex, u: Float, v: Float, out: FloatArray) {

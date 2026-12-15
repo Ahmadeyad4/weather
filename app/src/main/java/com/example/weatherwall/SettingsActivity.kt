@@ -147,7 +147,7 @@ class SettingsActivity : Activity() {
             .setPositiveButton("إعادة ضبط") { _, _ ->
                 val e = p().edit()
                 listOf(
-                    "rain_style", "tod", "dim", "dust_on", "lightning", "saver", "farm_on", "earth_on", "earth_view", "earth_fixed", "earth_lights", "sound", "snd_vol",
+                    "rain_style", "tod", "dim", "dust_on", "lightning", "saver", "farm_on", "earth_on", "earth_view", "earth_view_lock", "earth_view_home", "earth_fixed", "earth_lights", "sound", "snd_vol",
                     "quiet_on", "quiet_from", "quiet_to", "wunit", "unit", "home", "src", "src_used"
                 ).forEach { e.remove(it) }
                 e.putString("last", "").apply()
@@ -370,7 +370,7 @@ class SettingsActivity : Activity() {
                 val todOn = Fx.todOn(this)
                 if (Fx.earthOn(this)) {
                     section("🌍  الكرة الأرضية", listOf(
-                        row("إعدادات الكرة", "الشكل، الإضاءة، أضواء المدن والوقت: كلها بشاشة معاينة الكرة") {
+                        row("إعدادات الكرة", "شكل الكرة بالقفل وبالرئيسية، الإضاءة، أضواء المدن والوقت: كلها بشاشة معاينة الكرة") {
                             startActivity(Intent(this@SettingsActivity, PreviewActivity::class.java))
                         }
                     ))

@@ -260,13 +260,16 @@ class PreviewActivity : Activity() {
             panel.visibility = View.GONE
             val e = pv.fx.earth
             val timeChips = LinkedHashMap<String, TextView>()
-            val viewChips = LinkedHashMap<String, TextView>()
+            val lockChips = LinkedHashMap<String, TextView>()
+            val homeChips = LinkedHashMap<String, TextView>()
             val lightChips = LinkedHashMap<String, TextView>()
             val fixedChips = LinkedHashMap<String, TextView>()
             var curTime = "auto"
             var curFixed = if (Core.prefs(this).getBoolean("earth_fixed", false)) "1" else "0"
             var curLights = if (Core.prefs(this).getBoolean("earth_lights", false)) "1" else "0"
-            var curView = Core.prefs(this).getInt("earth_view", 0).toString()
+            val oldView = Core.prefs(this).getInt("earth_view", 0)
+            var curLock = Core.prefs(this).getInt("earth_view_lock", oldView).toString()
+            var curHome = Core.prefs(this).getInt("earth_view_home", oldView).toString()
             val hours = mapOf("dawn" to 6.5f, "day" to 12f, "dusk" to 17.5f, "night" to 0f)
             val grey = 0xFF9AA7B8.toInt()
             val timeText = Ui.text(this, "", 14f).apply { setPadding(0, dp(10), 0, 0) }
@@ -277,7 +280,8 @@ class PreviewActivity : Activity() {
             }
             val repaint = {
                 timeChips.forEach { (k, v) -> v.background = Ui.card(this, if (k == curTime) on else off, 14) }
-                viewChips.forEach { (k, v) -> v.background = Ui.card(this, if (k == curView) on else off, 14) }
+                lockChips.forEach { (k, v) -> v.background = Ui.card(this, if (k == curLock) on else off, 14) }
+                homeChips.forEach { (k, v) -> v.background = Ui.card(this, if (k == curHome) on else off, 14) }
                 lightChips.forEach { (k, v) -> v.background = Ui.card(this, if (k == curLights) on else off, 14) }
                 fixedChips.forEach { (k, v) -> v.background = Ui.card(this, if (k == curFixed) on else off, 14) }
             }
@@ -321,12 +325,30 @@ class PreviewActivity : Activity() {
             ) { k -> pickTime(k) })
             earthPanel.addView(timeText)
             earthPanel.addView(seek)
-            earthPanel.addView(Ui.text(this, "شكل الكرة (يُحفظ)", 12f, grey).apply { setPadding(0, dp(10), 0, 0) })
-            earthPanel.addView(chipRow(listOf("0" to "كاملة", "1" to "الأفق", "2" to "مائلة"), viewChips) { k ->
-                curView = k
-                Core.prefs(this).edit().putInt("earth_view", k.toInt()).apply()
+            val shapes = listOf("0" to "كاملة", "1" to "الأفق", "2" to "مائلة")
+            earthPanel.addView(Ui.text(this, "شكل الكرة بشاشة القفل 🔒 (يُحفظ)", 12f, grey).apply { setPadding(0, dp(10), 0, 0) })
+            earthPanel.addView(chipRow(shapes, lockChips) { k ->
+                curLock = k
+                Core.prefs(this).edit().putInt("earth_view_lock", k.toInt()).apply()
                 e?.sync(this)
+                e?.setLocked(true, true)
                 repaint()
+            })
+            earthPanel.addView(Ui.text(this, "شكل الكرة بالشاشة الرئيسية 🏠 (يُحفظ)", 12f, grey).apply { setPadding(0, dp(10), 0, 0) })
+            earthPanel.addView(chipRow(shapes, homeChips) { k ->
+                curHome = k
+                Core.prefs(this).edit().putInt("earth_view_home", k.toInt()).apply()
+                e?.sync(this)
+                e?.setLocked(false, true)
+                repaint()
+            })
+            earthPanel.addView(Ui.text(this, "▶ جرّب حركة فتح القفل", 14f).apply {
+                setPadding(dp(14), dp(8), dp(14), dp(8))
+                background = Ui.card(this@PreviewActivity, off, 14)
+                setOnClickListener {
+                    e?.setLocked(true, false)
+                    root.postDelayed({ e?.setLocked(false, true) }, 900L)
+                }
             })
             earthPanel.addView(Ui.text(this, "الإضاءة (يُحفظ)", 12f, grey).apply { setPadding(0, dp(10), 0, 0) })
             earthPanel.addView(chipRow(listOf("0" to "🌗 حسب الوقت الحقيقي", "1" to "☀️ نهار دائم"), fixedChips) { k ->
