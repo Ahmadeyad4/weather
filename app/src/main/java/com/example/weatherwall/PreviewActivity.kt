@@ -318,7 +318,12 @@ class PreviewActivity : Activity() {
                 background = Ui.card(this@PreviewActivity, Color.argb(215, 12, 18, 28), 22)
                 setPadding(dp(14), dp(14), dp(14), dp(12))
             }
-            earthPanel.addView(Ui.text(this, "الوقت (للمعاينة فقط)", 12f, grey))
+            earthPanel.addView(Ui.text(this, "الجو فوق موقعك (للمعاينة فقط)", 12f, grey))
+            earthPanel.addView(chipRow(
+                listOf("clear" to "☀️ صحو", "rain" to "🌧️ مطر", "storm" to "⛈️ عاصفة", "snow" to "❄️ ثلج", "fog" to "🌫️ ضباب"),
+                condChips
+            ) { k -> cond = k; applyFx() })
+            earthPanel.addView(Ui.text(this, "الوقت (للمعاينة فقط)", 12f, grey).apply { setPadding(0, dp(10), 0, 0) })
             earthPanel.addView(chipRow(
                 listOf("auto" to "تلقائي", "dawn" to "🌅 فجر", "day" to "☀️ نهار", "dusk" to "🌇 غروب", "night" to "🌙 ليل"),
                 timeChips
