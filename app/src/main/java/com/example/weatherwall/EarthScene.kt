@@ -309,7 +309,6 @@ class EarthScene {
 
     private var dirty = true
     private var animating = false
-    private var settle = 0
 
     /** Advances the camera and the clouds by the time passed since the last frame. */
     fun tick() {
@@ -327,7 +326,6 @@ class EarthScene {
             // about 1.2 seconds from one view to the other
             morph = min(1f, morph + dtRaw / 1.2f)
             dirty = true
-            if (morph >= 1f) settle = 1
         }
         val d = zoomTarget - zoom
         if (abs(d) > 0.0005f) {
@@ -817,14 +815,12 @@ class EarthScene {
             val now = System.currentTimeMillis()
             val gap = if (animating || morph < 1f) 0L else 20000L
             if (dirty || now - lastRender >= gap) {
-                val settling = settle > 0 && morph >= 1f && !animating
-                val q = if (morph < 1f) 0.4f else if (animating) 0.6f else if (settling) 0.75f else 1f
-                if (settling) settle = 0
+                val q = if (morph < 1f || animating) 0.6f else 1f
                 val bw = max(8, (gw * q).toInt())
                 val bh = max(8, ((bw.toLong() * h) / w).toInt() + 1).coerceAtMost(gh)
                 renderGlobe(w, h, bw, bh)
                 lastRender = now
-                dirty = settling
+                dirty = false
             }
             val g = globe
             if (g != null && usedW > 0) {
