@@ -363,6 +363,7 @@ class WeatherRenderer(private val dens: Float) {
     fun step() {
         val em = earth
         if (em != null) {
+            em.onThunder = onThunder
             em.tick()
             return
         }

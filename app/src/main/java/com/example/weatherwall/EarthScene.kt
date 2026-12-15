@@ -8,6 +8,7 @@ import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.RadialGradient
 import android.graphics.Rect
 import android.graphics.Shader
@@ -211,14 +212,165 @@ class EarthScene {
 
     fun setTint(d: Float, w: Float, dw: Boolean) {}
 
+    // live weather shown over the globe: rain, snow, storm (with lightning), fog and dust move on top of it
+    private var wCond = "clear"
+    private var wLevel = 0.5f
+    private var wWind = 0.2f
+    private var wEast = 0f
+    private var flash = 0f
+    /** Thunder sound hook: called with 0..1 (how far) when a lightning bolt strikes in a storm. */
+    var onThunder: ((Float) -> Unit)? = null
+
+    private val maxP = 180
+    private val pX = FloatArray(maxP)
+    private val pY = FloatArray(maxP)
+    private val pS = FloatArray(maxP)
+    private val pR = FloatArray(maxP)
+    private var pInit = false
+    private val lineBuf = FloatArray(maxP * 4)
+    private val clipPath = Path()
+
     fun setWeather(cond: String, level: Float, wind: Float) {
+        wCond = cond
+        wLevel = level.coerceIn(0.05f, 1f)
+        wWind = wind.coerceIn(0f, 1f)
+        // the grey cover above the person's place gets thicker as the weather gets heavier
         overcast = when (cond) {
-            "rain", "snow" -> 0.80f
-            "storm" -> 0.92f
+            "rain" -> 0.55f + 0.35f * wLevel
+            "snow" -> 0.60f + 0.30f * wLevel
+            "storm" -> 0.85f + 0.10f * wLevel
             "fog" -> 0.65f
+            "dust" -> 0.40f
             else -> 0f
         }
         dirty = true
+    }
+
+    private fun activeCount(): Int {
+        val base = when (wCond) {
+            "rain" -> 28 + 150 * wLevel
+            "storm" -> 60 + 120 * wLevel
+            "snow" -> 20 + 100 * wLevel
+            else -> 0f
+        }
+        return (if (lite) base * 0.5f else base).toInt().coerceIn(0, maxP)
+    }
+
+    private fun stepWeather(dt: Float) {
+        if (!pInit) {
+            for (i in 0 until maxP) {
+                pX[i] = Random.nextFloat() * 2f - 1f
+                pY[i] = Random.nextFloat() * 2f - 1f
+                pS[i] = 0.7f + 0.6f * Random.nextFloat()
+                pR[i] = Random.nextFloat()
+            }
+            pInit = true
+        }
+        val n = activeCount()
+        val slant = wEast * (0.15f + 0.5f * wWind)
+        if (wCond == "rain" || wCond == "storm") {
+            val fall = 1.7f * (0.8f + 0.6f * wLevel)
+            for (i in 0 until n) {
+                pY[i] += dt * fall * pS[i]
+                pX[i] += dt * fall * pS[i] * slant
+                if (pY[i] > 1f) { pY[i] -= 2f; pX[i] = Random.nextFloat() * 2f - 1f }
+                if (pX[i] > 1f) pX[i] -= 2f else if (pX[i] < -1f) pX[i] += 2f
+            }
+        } else if (wCond == "snow") {
+            for (i in 0 until n) {
+                pY[i] += dt * 0.20f * pS[i]
+                pX[i] += dt * (0.05f * sin(t * 0.8f + pR[i] * 6.28f) + wEast * 0.25f * wWind)
+                if (pY[i] > 1f) { pY[i] -= 2f; pX[i] = Random.nextFloat() * 2f - 1f }
+                if (pX[i] > 1f) pX[i] -= 2f else if (pX[i] < -1f) pX[i] += 2f
+            }
+        }
+        if (flash > 0f) flash = max(0f, flash - dt * 2.8f)
+        else if (wCond == "storm" && Random.nextFloat() < dt * 0.30f) {
+            flash = 1f
+            onThunder?.invoke(Random.nextFloat())
+        }
+    }
+
+    /** Screen position of the person's place; false when it is on the far side of the globe. */
+    private fun userScreen(out: FloatArray): Boolean {
+        val d2r = PI / 180.0
+        val p0 = camLat * d2r
+        val l0 = camLon * d2r
+        val ulat = userLat * d2r
+        val ulon = userLon * d2r
+        val vx = cos(ulat) * cos(ulon)
+        val vy = cos(ulat) * sin(ulon)
+        val vz = sin(ulat)
+        val depth = vx * cos(p0) * cos(l0) + vy * cos(p0) * sin(l0) + vz * sin(p0)
+        if (depth <= 0.05) return false
+        val xs = (vx * -sin(l0) + vy * cos(l0)).toFloat()
+        val ys = (vx * (-sin(p0) * cos(l0)) + vy * (-sin(p0) * sin(l0)) + vz * cos(p0)).toFloat()
+        val cq = cos(camRoll).toFloat()
+        val sq = sin(camRoll).toFloat()
+        out[0] = camCx + (xs * cq + ys * sq) * camR
+        out[1] = camCy - (-xs * sq + ys * cq) * camR
+        return true
+    }
+
+    private val posBuf = FloatArray(2)
+
+    /** The moving weather, drawn over the globe and clipped to its round edge. */
+    private fun drawWeather(cv: Canvas, w: Int) {
+        val c = wCond
+        if (c != "rain" && c != "storm" && c != "snow" && c != "fog" && c != "dust" && flash <= 0f) return
+        val r = camR
+        val dens = w / 540f
+        cv.save()
+        clipPath.reset()
+        clipPath.addCircle(camCx, camCy, r * 0.985f, Path.Direction.CW)
+        cv.clipPath(clipPath)
+        paint.shader = null
+        paint.style = Paint.Style.FILL
+        val n = activeCount()
+        when (c) {
+            "rain", "storm" -> {
+                val gl = 28f + 55f * wLevel + (if (c == "storm") 30f else 0f)
+                cv.drawColor(Color.argb(gl.toInt(), 8, 16, 34))
+                val slant = wEast * (0.15f + 0.5f * wWind)
+                var k = 0
+                for (i in 0 until n) {
+                    val x = camCx + pX[i] * r
+                    val y = camCy + pY[i] * r
+                    val len = r * (0.05f + 0.05f * pS[i])
+                    lineBuf[k++] = x; lineBuf[k++] = y
+                    lineBuf[k++] = x + len * slant; lineBuf[k++] = y + len
+                }
+                paint.style = Paint.Style.STROKE
+                paint.strokeCap = Paint.Cap.ROUND
+                paint.strokeWidth = 1.4f * dens
+                paint.color = Color.argb(135, 195, 215, 255)
+                cv.drawLines(lineBuf, 0, k, paint)
+                paint.style = Paint.Style.FILL
+            }
+            "snow" -> {
+                cv.drawColor(Color.argb((20f + 25f * wLevel).toInt(), 150, 170, 200))
+                paint.color = Color.argb(215, 255, 255, 255)
+                for (i in 0 until n) {
+                    cv.drawCircle(camCx + pX[i] * r, camCy + pY[i] * r, (1.2f + 1.6f * pR[i]) * dens, paint)
+                }
+            }
+            "fog" -> {
+                val a = 60f + 25f * sin(t * 0.35f)
+                cv.drawColor(Color.argb(a.toInt(), 205, 215, 225))
+            }
+            "dust" -> {
+                val a = 35f + 55f * wLevel + 10f * sin(t * 0.5f)
+                cv.drawColor(Color.argb(a.toInt(), 205, 150, 80))
+            }
+        }
+        if (flash > 0f) {
+            cv.drawColor(Color.argb((flash * 90f).toInt(), 225, 232, 255))
+            if (userScreen(posBuf)) {
+                paint.color = Color.argb((flash * 120f).toInt(), 255, 255, 255)
+                cv.drawCircle(posBuf[0], posBuf[1], r * 0.30f, paint)
+            }
+        }
+        cv.restore()
     }
 
     /** Reads the chosen place and the battery saver, and starts loading the pictures if needed. [wait] decodes right here. */
@@ -236,6 +388,7 @@ class EarthScene {
         homeView = p.getInt("earth_view_home", old).coerceIn(0, 2)
         retarget(targetView(), synced)
         synced = true
+        wEast = Fx.windEast(c)
         val fs = p.getBoolean("earth_fixed", false)
         if (fs != fixedSun) {
             fixedSun = fs
@@ -321,6 +474,9 @@ class EarthScene {
         val dt = dtRaw.coerceAtMost(0.2f)
         clock = now
         t += dt
+        // the clouds drift with the wind (the globe picture is redrawn from time to time, see draw)
+        cloudShift = (cloudShift + dt * (0.0004f + 0.0008f * wWind)) % 1f
+        stepWeather(dt)
         if (now - sunAt > 20000L || sunAt == 0L) {
             updateSun(now + timeOffsetMs)
             dirty = true
@@ -816,7 +972,7 @@ class EarthScene {
         if (ready) {
             ensureGlobe(w, h)
             val now = System.currentTimeMillis()
-            val gap = if (animating || morph < 1f) 0L else 20000L
+            val gap = if (animating || morph < 1f) 0L else if (cloud != null) (if (lite) 3000L else 1200L) else 20000L
             if (dirty || now - lastRender >= gap) {
                 val q = if (morph < 1f) 0.8f else if (animating) 0.6f else 1f
                 val bw = max(8, (gw * q).toInt())
@@ -839,6 +995,7 @@ class EarthScene {
             paint.shader = null
         }
 
+        drawWeather(cv, w)
         marker(cv, w)
     }
 
