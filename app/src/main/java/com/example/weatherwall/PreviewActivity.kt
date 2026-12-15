@@ -149,9 +149,7 @@ class PreviewActivity : Activity() {
 
         pv = PreviewView(this)
         pv.setOnClickListener {
-            val e = pv.fx.earth
-            if (e != null) e.toggleZoom()
-            else panel.visibility = if (panel.visibility == View.VISIBLE) View.GONE else View.VISIBLE
+            panel.visibility = if (panel.visibility == View.VISIBLE) View.GONE else View.VISIBLE
         }
 
         val root = FrameLayout(this)

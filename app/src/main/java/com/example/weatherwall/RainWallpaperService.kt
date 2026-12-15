@@ -87,14 +87,8 @@ class RainWallpaperService : WallpaperService() {
             super.onDestroy()
         }
 
-        /** A tap on the Earth flies in to the person's place, another tap flies back out. */
-        private fun earthTap() {
-            val now = System.currentTimeMillis()
-            // some launchers send both a touch and a tap command for the same tap
-            if (!earthOn || now - lastTap < 450L) return
-            lastTap = now
-            earthScene.toggleZoom()
-        }
+        /** The globe stays where it is: a tap on the wallpaper does nothing. The view is chosen inside the app only. */
+        private fun earthTap() {}
 
         override fun onTouchEvent(event: MotionEvent) {
             super.onTouchEvent(event)
