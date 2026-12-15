@@ -4,7 +4,10 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.app.KeyguardManager
 import android.app.WallpaperManager
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.graphics.Canvas
 import android.os.Bundle
 import android.os.Handler
@@ -44,6 +47,23 @@ class RainWallpaperService : WallpaperService() {
         private var downT = 0L
         private var lastTap = 0L
         private var lockedNow = false
+        private var sawLock = Core.prefs(this@RainWallpaperService).getBoolean("saw_keyguard", false)
+
+        /**
+         * When the screen goes off the picture that is left on the surface is what shows first when it is switched on again.
+         * So the globe is drawn once more in the lock-screen view right then, and the lock screen never flashes the home view.
+         */
+        private val screenOff = object : BroadcastReceiver() {
+            override fun onReceive(c: Context?, i: Intent?) {
+                if (!earthOn) return
+                val km = getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager
+                val secure = try { km?.isKeyguardSecure == true } catch (e: Throwable) { false }
+                if (!sawLock && !secure) return
+                lockedNow = true
+                earthScene.setLocked(true, false)
+                drawFrame(true)
+            }
+        }
         private var lastLockCheck = 0L
 
         private val frame = object : Runnable {
@@ -59,6 +79,12 @@ class RainWallpaperService : WallpaperService() {
         override fun onCreate(surfaceHolder: SurfaceHolder) {
             super.onCreate(surfaceHolder)
             setTouchEventsEnabled(true)
+            try { registerReceiver(screenOff, IntentFilter(Intent.ACTION_SCREEN_OFF)) } catch (e: Throwable) {}
+        }
+
+        override fun onDestroy() {
+            try { unregisterReceiver(screenOff) } catch (e: Throwable) {}
+            super.onDestroy()
         }
 
         /** A tap on the Earth flies in to the person's place, another tap flies back out. */
@@ -103,6 +129,10 @@ class RainWallpaperService : WallpaperService() {
             lastLockCheck = now
             val km = getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager ?: return
             val l = try { km.isKeyguardLocked } catch (e: Throwable) { false }
+            if (l && !sawLock) {
+                sawLock = true
+                Core.prefs(this@RainWallpaperService).edit().putBoolean("saw_keyguard", true).apply()
+            }
             if (force || l != lockedNow) {
                 val glide = !force && visible
                 lockedNow = l
@@ -180,9 +210,9 @@ class RainWallpaperService : WallpaperService() {
             }
         }
 
-        private fun drawFrame() {
+        private fun drawFrame(skipLock: Boolean = false) {
             readCond(false)
-            checkLock(false)
+            if (!skipLock) checkLock(false)
             val holder = surfaceHolder
             var cv: Canvas? = null
             try {

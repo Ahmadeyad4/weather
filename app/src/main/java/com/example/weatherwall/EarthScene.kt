@@ -309,6 +309,7 @@ class EarthScene {
 
     private var dirty = true
     private var animating = false
+    private var settle = 0
 
     /** Advances the camera and the clouds by the time passed since the last frame. */
     fun tick() {
@@ -323,9 +324,10 @@ class EarthScene {
             dirty = true
         }
         if (morph < 1f) {
-            // about 1.5 seconds from one view to the other
+            // about 1.2 seconds from one view to the other
             morph = min(1f, morph + dtRaw / 1.2f)
             dirty = true
+            if (morph >= 1f) settle = 1
         }
         val d = zoomTarget - zoom
         if (abs(d) > 0.0005f) {
@@ -530,7 +532,7 @@ class EarthScene {
         return ((a * (1f - fx) + b * fx) * (1f - fy) + (c * (1f - fx) + d * fx) * fy) * (1f / 255f)
     }
 
-    private val nThreads = max(1, min(4, Runtime.getRuntime().availableProcessors()))
+    private val nThreads = max(1, min(6, Runtime.getRuntime().availableProcessors()))
     private var pool: java.util.concurrent.ExecutorService? = null
 
     /** Runs work(0) .. work(n-1) at the same time and waits until all are done. */
@@ -610,10 +612,14 @@ class EarthScene {
         val sxl = sxf; val syl = syf; val szl = szf
         val hxl = hx; val hyl = hy; val hzl = hz
         val nT = if (yEnd - yStart < 60) 1 else nThreads
-        val work: (Int) -> Unit = { k ->
+        val next = java.util.concurrent.atomic.AtomicInteger(yStart)
+        val work: (Int) -> Unit = { _ ->
         val rgb = FloatArray(3)
         val nrgb = FloatArray(3)
-        for (j in (yStart + k)..yEnd step nT) {
+        while (true) {
+        val j0 = next.getAndAdd(3)
+        if (j0 > yEnd) break
+        for (j in j0..min(yEnd, j0 + 2)) {
             val y = (cyb - (j + 0.5f)) / rb
             val rem = 1f - y * y
             if (rem <= 0f) continue
@@ -754,6 +760,7 @@ class EarthScene {
             }
         }
         }
+        }
         runWork(nT, work)
         g.eraseColor(0)
         g.setPixels(pix, 0, stride, 0, 0, bw, bh)
@@ -810,12 +817,14 @@ class EarthScene {
             val now = System.currentTimeMillis()
             val gap = if (animating || morph < 1f) 0L else 20000L
             if (dirty || now - lastRender >= gap) {
-                val q = if (morph < 1f) 0.5f else if (animating) 0.6f else 1f
+                val settling = settle > 0 && morph >= 1f && !animating
+                val q = if (morph < 1f) 0.4f else if (animating) 0.6f else if (settling) 0.75f else 1f
+                if (settling) settle = 0
                 val bw = max(8, (gw * q).toInt())
                 val bh = max(8, ((bw.toLong() * h) / w).toInt() + 1).coerceAtMost(gh)
                 renderGlobe(w, h, bw, bh)
                 lastRender = now
-                dirty = false
+                dirty = settling
             }
             val g = globe
             if (g != null && usedW > 0) {
