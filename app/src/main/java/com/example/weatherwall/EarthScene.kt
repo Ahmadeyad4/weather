@@ -113,6 +113,9 @@ class EarthScene {
     private val camA = DoubleArray(6)
     private val camB = DoubleArray(6)
 
+    /** How long the glide takes: from or to the whole globe 0.6 s; between the horizon and the tilted view it is quicker. */
+    private fun glideSecs(): Float = if (viewFrom != 0 && view != 0) 0.4f else 0.6f
+
     /** Which view the globe should show for the current screen (lock or home). */
     private fun targetView() = if (locked) lockView else homeView
 
@@ -324,7 +327,7 @@ class EarthScene {
         }
         if (morph < 1f) {
             // a little over half a second from one view to the other
-            morph = min(1f, morph + dtRaw / 0.6f)
+            morph = min(1f, morph + dtRaw / glideSecs())
             dirty = true
         }
         val d = zoomTarget - zoom
