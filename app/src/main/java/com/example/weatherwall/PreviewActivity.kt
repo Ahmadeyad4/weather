@@ -132,6 +132,8 @@ class PreviewActivity : Activity() {
 
     private fun dp(v: Int) = Ui.dp(this, v)
 
+    private var onPvTap: () -> Unit = {}
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.decorView.layoutDirection = View.LAYOUT_DIRECTION_RTL
@@ -148,9 +150,9 @@ class PreviewActivity : Activity() {
         east = Fx.windEast(this)
 
         pv = PreviewView(this)
-        pv.setOnClickListener {
-            panel.visibility = if (panel.visibility == View.VISIBLE) View.GONE else View.VISIBLE
-        }
+        // a tap on the picture: show/hide the buttons (over the Earth it only brings the buttons back from the full view)
+        onPvTap = { panel.visibility = if (panel.visibility == View.VISIBLE) View.GONE else View.VISIBLE }
+        pv.setOnClickListener { onPvTap() }
 
         val root = FrameLayout(this)
         root.addView(pv, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
@@ -362,18 +364,25 @@ class PreviewActivity : Activity() {
                 e?.sync(this)
                 repaint()
             })
-            earthPanel.addView(Ui.text(this, "اضغط على الكرة للتقريب إلى موقعك. زر 🕐 بالأعلى يخفي الأزرار.", 11f, grey).apply {
+            earthPanel.addView(Ui.text(this, "زر 👁 معاينة بالأعلى يعرض الكرة كاملة بدون الأزرار، واضغط على الشاشة لترجع الأزرار.", 11f, grey).apply {
                 setPadding(0, dp(6), 0, 0)
             })
             root.addView(earthPanel, FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM
             ).apply { setMargins(dp(12), 0, dp(12), dp(16)) })
-            top.addView(Ui.text(this, "🕐", 24f).apply {
+            // the full view: the whole globe with nothing over it; a tap on the screen brings the buttons back
+            var previewing = false
+            val setPreview = { on: Boolean ->
+                previewing = on
+                val vis = if (on) View.GONE else View.VISIBLE
+                earthPanel.visibility = vis
+                top.visibility = vis
+            }
+            onPvTap = { if (previewing) setPreview(false) }
+            top.addView(Ui.text(this, "👁 معاينة", 15f, bold = true).apply {
                 setPadding(dp(12), dp(6), dp(12), dp(6))
-                contentDescription = "إظهار أو إخفاء أزرار الوقت"
-                setOnClickListener {
-                    earthPanel.visibility = if (earthPanel.visibility == View.VISIBLE) View.GONE else View.VISIBLE
-                }
+                contentDescription = "معاينة الكرة كاملة بدون الأزرار"
+                setOnClickListener { setPreview(true) }
             })
             pickTime("auto")
         }
