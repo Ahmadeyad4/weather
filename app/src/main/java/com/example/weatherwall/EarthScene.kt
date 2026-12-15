@@ -217,7 +217,13 @@ class EarthScene {
     private var wLevel = 0.5f
     private var wWind = 0.2f
     private var wEast = 0f
-    private var flash = 0f
+    private var flash = 0f          // how bright the sky is right now (0..1), follows the bolt's flicker
+    private var boltT = 9f           // seconds since the last lightning bolt struck
+    private var boltPending = false  // a new bolt shape has to be made before it is drawn
+    private val boltPts = FloatArray(30)             // 15 points (x, y) of the main bolt, in globe units (-1..1)
+    private val brPts = Array(2) { FloatArray(14) }  // two small branches, 7 points each
+    private val boltPath = Path()
+    private val brPath = Path()
     /** Thunder sound hook: called with 0..1 (how far) when a lightning bolt strikes in a storm. */
     var onThunder: ((Float) -> Unit)? = null
 
@@ -284,10 +290,63 @@ class EarthScene {
                 if (pX[i] > 1f) pX[i] -= 2f else if (pX[i] < -1f) pX[i] += 2f
             }
         }
-        if (flash > 0f) flash = max(0f, flash - dt * 2.8f)
-        else if (wCond == "storm" && Random.nextFloat() < dt * 0.30f) {
-            flash = 1f
+        if (boltT < 1f) boltT += dt
+        flash = boltBrightness(boltT)
+        if (wCond == "storm" && boltT >= 1f && Random.nextFloat() < dt * 0.25f) {
+            boltT = 0f
+            boltPending = true
             onThunder?.invoke(Random.nextFloat())
+        }
+    }
+
+    /** Real lightning flickers: a bright flash, a short dip, a second flash, then it fades away. */
+    private fun boltBrightness(x: Float): Float = when {
+        x < 0.08f -> 1f
+        x < 0.14f -> 0.25f
+        x < 0.22f -> 0.9f
+        x < 0.60f -> { val k = 1f - (x - 0.22f) / 0.38f; 0.6f * k * k }
+        else -> 0f
+    }
+
+    /** Makes a new jagged bolt with two small branches, near the person's place when it is in view. */
+    private fun makeBolt() {
+        var sx0: Float
+        var sy0: Float
+        var len = 0.40f + 0.15f * Random.nextFloat()
+        if (userScreen(posBuf) && camR > 1f) {
+            sx0 = (posBuf[0] - camCx) / camR + (Random.nextFloat() - 0.5f) * 0.15f
+            sy0 = (posBuf[1] - camCy) / camR - len
+        } else {
+            sx0 = (Random.nextFloat() - 0.5f) * 1.2f
+            sy0 = -0.75f + 0.25f * Random.nextFloat()
+        }
+        var x = sx0
+        var y = sy0
+        var drift = 0f
+        val n = 14
+        val dy = len / n
+        for (i in 0..n) {
+            boltPts[i * 2] = x
+            boltPts[i * 2 + 1] = y
+            // a random walk that keeps its direction for a while, so the bolt zigzags instead of wobbling
+            drift = drift * 0.55f + (Random.nextFloat() - 0.5f) * 0.075f
+            x += drift
+            y += dy * (0.8f + 0.4f * Random.nextFloat())
+        }
+        for (b in 0..1) {
+            val from = 3 + Random.nextInt(7) + b * 2
+            val i0 = from.coerceAtMost(n)
+            var bx = boltPts[i0 * 2]
+            var by = boltPts[i0 * 2 + 1]
+            val side = if (Random.nextBoolean()) 1f else -1f
+            var bd = side * (0.02f + 0.02f * Random.nextFloat())
+            for (k in 0..6) {
+                brPts[b][k * 2] = bx
+                brPts[b][k * 2 + 1] = by
+                bd += (Random.nextFloat() - 0.5f) * 0.03f
+                bx += bd
+                by += 0.022f * (0.7f + 0.6f * Random.nextFloat())
+            }
         }
     }
 
@@ -364,10 +423,36 @@ class EarthScene {
             }
         }
         if (flash > 0f) {
-            cv.drawColor(Color.argb((flash * 90f).toInt(), 225, 232, 255))
-            if (userScreen(posBuf)) {
-                paint.color = Color.argb((flash * 120f).toInt(), 255, 255, 255)
-                cv.drawCircle(posBuf[0], posBuf[1], r * 0.30f, paint)
+            // the whole sky lights up a little
+            cv.drawColor(Color.argb((flash * 70f).toInt(), 215, 225, 255))
+            if (boltT < 0.22f) {
+                if (boltPending) { makeBolt(); boltPending = false }
+                boltPath.reset()
+                boltPath.moveTo(camCx + boltPts[0] * r, camCy + boltPts[1] * r)
+                for (i in 1..14) boltPath.lineTo(camCx + boltPts[i * 2] * r, camCy + boltPts[i * 2 + 1] * r)
+                brPath.reset()
+                for (b in 0..1) {
+                    brPath.moveTo(camCx + brPts[b][0] * r, camCy + brPts[b][1] * r)
+                    for (k in 1..6) brPath.lineTo(camCx + brPts[b][k * 2] * r, camCy + brPts[b][k * 2 + 1] * r)
+                }
+                paint.style = Paint.Style.STROKE
+                paint.strokeCap = Paint.Cap.ROUND
+                paint.strokeJoin = Paint.Join.ROUND
+                val f = flash.coerceIn(0f, 1f)
+                for (pass in 0..1) {
+                    val path = if (pass == 0) boltPath else brPath
+                    val sc = if (pass == 0) 1f else 0.55f
+                    paint.strokeWidth = 9f * dens * sc
+                    paint.color = Color.argb((80f * f).toInt(), 140, 170, 255)
+                    cv.drawPath(path, paint)
+                    paint.strokeWidth = 4f * dens * sc
+                    paint.color = Color.argb((160f * f).toInt(), 190, 210, 255)
+                    cv.drawPath(path, paint)
+                    paint.strokeWidth = 1.6f * dens * sc
+                    paint.color = Color.argb((255f * f).toInt(), 255, 255, 255)
+                    cv.drawPath(path, paint)
+                }
+                paint.style = Paint.Style.FILL
             }
         }
         cv.restore()
