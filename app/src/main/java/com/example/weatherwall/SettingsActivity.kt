@@ -437,6 +437,10 @@ class SettingsActivity : Activity() {
                     switchRow("تنبيه الغبار", "عند تلوث الهواء أو العجاج", Daily.dustOn(this)) { v -> setDaily("dust_alert", v) },
                     row("جودة الهواء الآن", "اضغط للفحص") { bg { Daily.air(this).text() } }
                 ))
+                section("🔭  السماء", listOf(
+                    switchRow("الخسوف والكسوف والشهب", "إشعار قبل الحدث", Sky.eventsOn(this)) { v -> setDaily("sky_on", v) },
+                    switchRow("محطة الفضاء", "نقطة على الكرة وتنبيه عند مرورها", Sky.issOn(this)) { v -> setDaily("iss_on", v) }
+                ))
             }
 
             "source" -> {
@@ -556,6 +560,8 @@ class SettingsActivity : Activity() {
             Alerts.setOn(this, false)
             Daily.set(this, "morning_on", false)
             Daily.set(this, "dust_alert", false)
+            Daily.set(this, "sky_on", false)
+            Daily.set(this, "iss_on", false)
             toast("بدون إذن الإشعارات ما يوصلك التنبيه.")
             build()
         }

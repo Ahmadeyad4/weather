@@ -39,7 +39,7 @@ object Daily {
     fun set(c: Context, key: String, on: Boolean) {
         Core.prefs(c).edit().putBoolean(key, on).apply()
         val wm = WorkManager.getInstance(c)
-        if (morningOn(c) || dustOn(c)) {
+        if (morningOn(c) || dustOn(c) || Sky.eventsOn(c) || Sky.issOn(c)) {
             val req = PeriodicWorkRequestBuilder<DailyWorker>(15, TimeUnit.MINUTES)
                 .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
                 .build()
@@ -76,7 +76,7 @@ object Daily {
         return Air(top("us_aqi"), top("pm10"), top("dust"))
     }
 
-    private fun send(c: Context, id: Int, title: String, text: String) {
+    fun send(c: Context, id: Int, title: String, text: String) {
         val nm = c.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         nm.createNotificationChannel(NotificationChannel("daily", "الصبح والغبار", NotificationManager.IMPORTANCE_DEFAULT))
         val open = PendingIntent.getActivity(
@@ -133,6 +133,7 @@ object Daily {
         if (!Alerts.canNotify(c) || Alerts.inQuiet(c)) return
         if (dustOn(c)) dust(c)
         if (morningOn(c)) morning(c)
+        Sky.check(c)
     }
 }
 

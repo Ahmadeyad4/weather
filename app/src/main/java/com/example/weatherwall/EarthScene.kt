@@ -474,6 +474,7 @@ class EarthScene {
         retarget(targetView(), synced)
         synced = true
         wEast = Fx.windEast(c)
+        issOn = Sky.issOn(c)
         val fs = p.getBoolean("earth_fixed", false)
         if (fs != fixedSun) {
             fixedSun = fs
@@ -603,6 +604,41 @@ class EarthScene {
     private var gw = 0
     private var gh = 0
     private var lastRender = 0L
+
+    // the space station: its place is fetched every 30 seconds while the globe is on screen
+    private var issOn = false
+    @Volatile private var issPos: Pair<Double, Double>? = null
+    private var issAt = 0L
+
+    private fun drawIss(cv: Canvas, w: Int) {
+        if (!issOn) return
+        val now = System.currentTimeMillis()
+        if (now - issAt > 30000L) {
+            issAt = now
+            Thread { issPos = try { Sky.issNow() } catch (e: Throwable) { null } }.start()
+        }
+        val pos = issPos ?: return
+        val d = PI / 180.0
+        val la = pos.first * d
+        val dl = (pos.second - camLon) * d
+        val p0 = camLat * d
+        // on the far side of the globe: hidden
+        if (sin(p0) * sin(la) + cos(p0) * cos(la) * cos(dl) <= 0.0) return
+        val xs = (cos(la) * sin(dl)).toFloat()
+        val ys = (cos(p0) * sin(la) - sin(p0) * cos(la) * cos(dl)).toFloat()
+        val cq = cos(camRoll).toFloat()
+        val sq = sin(camRoll).toFloat()
+        // a little above the ground
+        val x = camCx + (xs * cq + ys * sq) * camR * 1.04f
+        val y = camCy - (-xs * sq + ys * cq) * camR * 1.04f
+        val u = w / 540f
+        paint.shader = null
+        paint.style = Paint.Style.FILL
+        paint.color = Color.argb(80, 140, 230, 255)
+        cv.drawCircle(x, y, 8f * u, paint)
+        paint.color = Color.argb(255, 255, 255, 255)
+        cv.drawCircle(x, y, 3.5f * u, paint)
+    }
     private var msPerPixel = 0f      // how fast this phone draws the globe, measured on every render
 
     /** Sharpness during the glide: chosen so one frame takes about 16 ms on this phone. */
@@ -1140,6 +1176,7 @@ class EarthScene {
 
         drawWeather(cv, w)
         marker(cv, w)
+        drawIss(cv, w)
     }
 
     /** A small, simple mark on the person's place: a bright dot with two slow rings that spread out and fade. */
