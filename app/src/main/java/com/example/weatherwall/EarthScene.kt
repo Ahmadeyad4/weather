@@ -1107,7 +1107,7 @@ class EarthScene {
             val now = System.currentTimeMillis()
             val gap = if (animating || morph < 1f) 0L else if (cloud != null && !still) (if (lite) 3000L else 1200L) else 20000L
             if (dirty || now - lastRender >= gap) {
-                val q = if (morph < 1f) 0.8f else if (animating) 0.6f else 1f
+                val q = if (morph < 1f) 0.55f else if (animating) 0.6f else 1f
                 val bw = max(8, (gw * q).toInt())
                 val bh = max(8, ((bw.toLong() * h) / w).toInt() + 1).coerceAtMost(gh)
                 renderGlobe(w, h, bw, bh)

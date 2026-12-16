@@ -72,7 +72,7 @@ class RainWallpaperService : WallpaperService() {
                 val t0 = android.os.SystemClock.uptimeMillis()
                 drawFrame()
                 // the time the drawing took counts toward the wait, so a slow frame is not followed by a pause on top of it
-                val wait = (if (!lockedNow && !(earthOn && earthScene.busy)) 500L else if (fx.lite) 66L else 33L) - (android.os.SystemClock.uptimeMillis() - t0)
+                val wait = (if (earthOn && earthScene.busy) 16L else if (!lockedNow) 500L else if (fx.lite) 66L else 33L) - (android.os.SystemClock.uptimeMillis() - t0)
                 if (visible) handler.postDelayed(this, if (wait > 0L) wait else 0L)
             }
         }
@@ -212,7 +212,8 @@ class RainWallpaperService : WallpaperService() {
             val holder = surfaceHolder
             var cv: Canvas? = null
             try {
-                cv = holder.lockCanvas() ?: return
+                // drawn by the graphics chip: much faster at full screen size
+                cv = (if (android.os.Build.VERSION.SDK_INT >= 26) holder.lockHardwareCanvas() else holder.lockCanvas()) ?: return
                 if (needsWarm) {
                     needsWarm = false
                     fx.still = false
