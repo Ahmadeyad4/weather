@@ -552,9 +552,14 @@ class EarthScene {
     private var dirty = true
     private var animating = false
 
-    /** Home screen: clouds and weather stay still. The sun and the glide between the two views keep working. */
+    /**
+     * Home screen: a fixed, clean globe. No rain, snow, fog, dust, lightning or grey weather cover is drawn at all,
+     * so the icons sit on a calm picture. The sun and the glide between the two views keep working.
+     * The weather only shows on the lock screen.
+     */
     var still = false
         set(v) {
+            if (field != v) dirty = true
             field = v
             if (v) { flash = 0f; boltT = 9f }
         }
@@ -898,7 +903,7 @@ class EarthScene {
         val srl = sin(camRoll).toFloat()
         val cosNear = cos(24.0 * d2r).toFloat()
         val cosCore = cos(5.0 * d2r).toFloat()
-        val oc = overcast
+        val oc = if (still) 0f else overcast
         val shift = cloudShift
         val hasClouds = cloud != null
         val stride = gw
@@ -1174,7 +1179,7 @@ class EarthScene {
             paint.shader = null
         }
 
-        drawWeather(cv, w)
+        if (!still) drawWeather(cv, w)
         marker(cv, w)
         drawIss(cv, w)
     }
