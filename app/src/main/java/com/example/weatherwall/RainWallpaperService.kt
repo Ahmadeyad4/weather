@@ -47,6 +47,8 @@ class RainWallpaperService : WallpaperService() {
         private var downT = 0L
         private var lastTap = 0L
         private var lockedNow = false
+        /** A new picture needs a short simulation first, so the still frame already has its drops and ripples. */
+        private var needsWarm = true
         private var sawLock = Core.prefs(this@RainWallpaperService).getBoolean("saw_keyguard", false)
 
         /**
@@ -55,7 +57,6 @@ class RainWallpaperService : WallpaperService() {
          */
         private val screenOff = object : BroadcastReceiver() {
             override fun onReceive(c: Context?, i: Intent?) {
-                if (!earthOn) return
                 val km = getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager
                 val secure = try { km?.isKeyguardSecure == true } catch (e: Throwable) { false }
                 if (!sawLock && !secure) return
@@ -71,7 +72,7 @@ class RainWallpaperService : WallpaperService() {
                 val t0 = android.os.SystemClock.uptimeMillis()
                 drawFrame()
                 // the time the drawing took counts toward the wait, so a slow frame is not followed by a pause on top of it
-                val wait = (if (fx.lite) 66L else 33L) - (android.os.SystemClock.uptimeMillis() - t0)
+                val wait = (if (!lockedNow && !(earthOn && earthScene.busy)) 500L else if (fx.lite) 66L else 33L) - (android.os.SystemClock.uptimeMillis() - t0)
                 if (visible) handler.postDelayed(this, if (wait > 0L) wait else 0L)
             }
         }
@@ -117,7 +118,6 @@ class RainWallpaperService : WallpaperService() {
          * is on screen the globe glides from the lock view to the home view. [force]: no glide, jump to the right view.
          */
         private fun checkLock(force: Boolean) {
-            if (!earthOn) return
             val now = System.currentTimeMillis()
             if (!force && now - lastLockCheck < 120L) return
             lastLockCheck = now
@@ -137,6 +137,7 @@ class RainWallpaperService : WallpaperService() {
         override fun onSurfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
             super.onSurfaceChanged(holder, format, width, height)
             fx.resize(width, height)
+            needsWarm = true
             loadBase()
             readCond(true)
             checkLock(true)
@@ -201,6 +202,7 @@ class RainWallpaperService : WallpaperService() {
                 wind = wd
                 east = ea
                 fx.configure(cond, style, level, wind, east)
+                needsWarm = true
             }
         }
 
@@ -211,6 +213,13 @@ class RainWallpaperService : WallpaperService() {
             var cv: Canvas? = null
             try {
                 cv = holder.lockCanvas() ?: return
+                if (needsWarm) {
+                    needsWarm = false
+                    fx.still = false
+                    fx.warmUp(60)
+                }
+                // moving on the lock screen only; still on the home screen
+                fx.still = !lockedNow
                 fx.step()
                 fx.draw(cv)
             } catch (e: Throwable) {

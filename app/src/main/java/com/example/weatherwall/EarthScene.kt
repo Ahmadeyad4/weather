@@ -551,12 +551,22 @@ class EarthScene {
     private var dirty = true
     private var animating = false
 
+    /** Home screen: clouds and weather stay still. The sun and the glide between the two views keep working. */
+    var still = false
+        set(v) {
+            field = v
+            if (v) { flash = 0f; boltT = 9f }
+        }
+
+    /** True while frames are still needed quickly: gliding between views or loading the pictures. */
+    val busy get() = morph < 1f || !loaded
+
     /** Advances the camera and the clouds by the time passed since the last frame. */
     fun tick() {
         val now = System.currentTimeMillis()
         if (clock == 0L) clock = now
         val dtRaw = ((now - clock) / 1000f).coerceIn(0f, 0.5f)
-        val dt = dtRaw.coerceAtMost(0.2f)
+        val dt = if (still) 0f else dtRaw.coerceAtMost(0.2f)
         clock = now
         t += dt
         // the clouds drift with the wind (the globe picture is redrawn from time to time, see draw)
@@ -1057,7 +1067,7 @@ class EarthScene {
         if (ready) {
             ensureGlobe(w, h)
             val now = System.currentTimeMillis()
-            val gap = if (animating || morph < 1f) 0L else if (cloud != null) (if (lite) 3000L else 1200L) else 20000L
+            val gap = if (animating || morph < 1f) 0L else if (cloud != null && !still) (if (lite) 3000L else 1200L) else 20000L
             if (dirty || now - lastRender >= gap) {
                 val q = if (morph < 1f) 0.8f else if (animating) 0.6f else 1f
                 val bw = max(8, (gw * q).toInt())

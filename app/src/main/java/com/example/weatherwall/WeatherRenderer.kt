@@ -59,6 +59,14 @@ class WeatherRenderer(private val dens: Float) {
     /** Lightning strikes by themselves in a storm (the preview button can still force one). */
     var lightning = true
 
+    /** Home screen: nothing moves, the last picture of the weather stays. */
+    var still = false
+        set(v) {
+            field = v
+            earth?.still = v
+            if (v) flash = 0
+        }
+
     /** When set, the farm story is drawn instead of the base picture (the weather is still drawn over it). */
     var farm: FarmScene? = null
         set(v) {
@@ -71,6 +79,7 @@ class WeatherRenderer(private val dens: Float) {
     var earth: EarthScene? = null
         set(v) {
             field = v
+            v?.still = still
             v?.setWeather(cond, k, wind)
         }
 
@@ -367,6 +376,7 @@ class WeatherRenderer(private val dens: Float) {
             em.tick()
             return
         }
+        if (still) return
         farm?.tick()
         when (cond) {
             "rain", "storm" -> {
