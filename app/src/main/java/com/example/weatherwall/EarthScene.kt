@@ -603,6 +603,13 @@ class EarthScene {
     private var gw = 0
     private var gh = 0
     private var lastRender = 0L
+    private var msPerPixel = 0f      // how fast this phone draws the globe, measured on every render
+
+    /** Sharpness during the glide: chosen so one frame takes about 16 ms on this phone. */
+    private fun glideQuality(): Float {
+        if (msPerPixel <= 0f) return 0.45f
+        return kotlin.math.sqrt(16f / (msPerPixel * gw * gh)).coerceIn(0.25f, 0.8f)
+    }
     private var usedW = 0
     private var usedH = 0
 
@@ -1107,10 +1114,13 @@ class EarthScene {
             val now = System.currentTimeMillis()
             val gap = if (animating || morph < 1f) 0L else if (cloud != null && !still) (if (lite) 3000L else 1200L) else 20000L
             if (dirty || now - lastRender >= gap) {
-                val q = if (morph < 1f) 0.55f else if (animating) 0.6f else 1f
+                val q = if (morph < 1f) glideQuality() else if (animating) 0.6f else 1f
                 val bw = max(8, (gw * q).toInt())
                 val bh = max(8, ((bw.toLong() * h) / w).toInt() + 1).coerceAtMost(gh)
+                val started = System.nanoTime()
                 renderGlobe(w, h, bw, bh)
+                val cost = (System.nanoTime() - started) / 1e6f / (bw * bh)
+                msPerPixel = if (msPerPixel <= 0f) cost else msPerPixel * 0.7f + cost * 0.3f
                 lastRender = now
                 dirty = false
             }
