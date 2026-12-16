@@ -431,6 +431,12 @@ class SettingsActivity : Activity() {
                     dimIf(!alertOn || !quiet, row("إلى الساعة", hourLabel(Alerts.quietTo(this))) { pickHour("quiet_to", 7) }),
                     row("جرّب الإشعار", "يرسل إشعار تجريبي الآن") { testAlert() }
                 ))
+                section("☀️  الصبح والهواء", listOf(
+                    switchRow("تنبيه الصبح", "ملخص جو اليوم", Daily.morningOn(this)) { v -> setDaily("morning_on", v) },
+                    row("وقت تنبيه الصبح", hourLabel(Daily.morningHour(this))) { pickHour("morning_hour", 7) },
+                    switchRow("تنبيه الغبار", "عند تلوث الهواء أو العجاج", Daily.dustOn(this)) { v -> setDaily("dust_alert", v) },
+                    row("جودة الهواء الآن", "اضغط للفحص") { bg { Daily.air(this).text() } }
+                ))
             }
 
             "source" -> {
@@ -481,6 +487,12 @@ class SettingsActivity : Activity() {
         if (on && !Alerts.canNotify(this)) requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 6)
         Alerts.setOn(this, on)
         toast(if (on) "تم تفعيل تنبيه المطر" else "تم إيقاف تنبيه المطر")
+    }
+
+    private fun setDaily(key: String, on: Boolean) {
+        if (on && !Alerts.canNotify(this)) requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 6)
+        Daily.set(this, key, on)
+        build()
     }
 
     private fun testAlert() {
@@ -542,6 +554,8 @@ class SettingsActivity : Activity() {
         if (requestCode == 7 && grantResults.any { it == android.content.pm.PackageManager.PERMISSION_GRANTED }) useGps()
         if (requestCode == 6 && grantResults.firstOrNull() != android.content.pm.PackageManager.PERMISSION_GRANTED) {
             Alerts.setOn(this, false)
+            Daily.set(this, "morning_on", false)
+            Daily.set(this, "dust_alert", false)
             toast("بدون إذن الإشعارات ما يوصلك التنبيه.")
             build()
         }

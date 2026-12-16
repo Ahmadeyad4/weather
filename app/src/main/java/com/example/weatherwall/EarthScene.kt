@@ -641,6 +641,12 @@ class EarthScene {
         starX = FloatArray(0)
         starY = FloatArray(0)
         starS = FloatArray(0)
+        // small fixed stars
+        val rnd = java.util.Random(7L)
+        for (k in 0 until 60) {
+            p.color = Color.argb(60 + rnd.nextInt(110), 255, 255, 255)
+            cv.drawCircle(rnd.nextFloat() * w, rnd.nextFloat() * h, (0.4f + 0.6f * rnd.nextFloat()) * dens, p)
+        }
         space = b
         spaceW = w
         spaceH = h
@@ -1032,6 +1038,36 @@ class EarthScene {
         dirty = true
     }
 
+    /** The moon with its real phase today. The globe is drawn after it, so a close view covers it. */
+    private fun drawMoon(cv: Canvas, w: Int, h: Int) {
+        // days since a known new moon (6 Jan 2000), as a part of one lunar month
+        val days = (System.currentTimeMillis() + timeOffsetMs - 947182440000L) / 86400000.0
+        val phase = (days / 29.530588853) % 1.0
+        val cx = w * 0.80f
+        val cy = h * 0.22f
+        val r = w * 0.055f
+        paint.shader = null
+        paint.style = Paint.Style.FILL
+        paint.color = Color.argb(255, 32, 36, 48)
+        cv.drawCircle(cx, cy, r, paint)
+        // waxing is lit on the right (on the left south of the equator)
+        val side = (if (phase < 0.5) 1f else -1f) * (if (userLat < 0) -1f else 1f)
+        val k = kotlin.math.cos(2.0 * PI * phase).toFloat()
+        val lit = Path()
+        for (i in 0..48) {
+            val y = -r + 2f * r * i / 48f
+            val x = cx + side * kotlin.math.sqrt(maxOf(0f, r * r - y * y))
+            if (i == 0) lit.moveTo(x, cy + y) else lit.lineTo(x, cy + y)
+        }
+        for (i in 48 downTo 0) {
+            val y = -r + 2f * r * i / 48f
+            lit.lineTo(cx + side * k * kotlin.math.sqrt(maxOf(0f, r * r - y * y)), cy + y)
+        }
+        lit.close()
+        paint.color = Color.argb(255, 232, 230, 216)
+        cv.drawPath(lit, paint)
+    }
+
     // ---------------------------------------------------------------- drawing
     fun draw(cv: Canvas, w: Int, h: Int) {
         if (w <= 0 || h <= 0) return
@@ -1044,6 +1080,8 @@ class EarthScene {
             paint.color = Color.argb((40 + 170 * a).toInt(), 255, 255, 255)
             cv.drawCircle(starX[i], starY[i], (0.9f + 0.7f * a) * w / 540f, paint)
         }
+
+        drawMoon(cv, w, h)
 
         layout(w, h)
         val R = camR
