@@ -370,6 +370,9 @@ class SettingsActivity : Activity() {
                             "الكرة ثابتة نفسها بالقفل والرئيسية: واضحة بالقفل، وهاي النسبة تضبّبها بالرئيسية حتى الأيقونات تنقري. اسحب لليمين تزيد ولليسار تقل",
                             p().getInt("earth_home_blur", 55).coerceIn(0, 100) / 100f
                         ) { v -> p().edit().putInt("earth_home_blur", Math.round(v * 100)).apply() },
+                        row("👁 معاينة الضبابية على الكرة", "تختفي الإعدادات ويبقى بس الكرة والمنزلق، حتى تشوف الوضوح وتخلي اللي يناسبك") {
+                            startActivity(Intent(this@SettingsActivity, PreviewActivity::class.java).putExtra("blur_mode", true))
+                        },
                         row("شكل الكرة وباقي إعداداتها", "كاملة أو أفق أو مائلة، الإضاءة وأضواء المدن، بشاشة معاينة الكرة") {
                             startActivity(Intent(this@SettingsActivity, PreviewActivity::class.java))
                         }

@@ -10,6 +10,7 @@ import android.graphics.Matrix
 import android.graphics.Paint
 import android.os.Bundle
 import android.view.Gravity
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
@@ -366,7 +367,53 @@ class PreviewActivity : Activity() {
                 override fun onStopTrackingTouch(sb: SeekBar?) {}
             })
             earthPanel.addView(blurText)
+            earthPanel.addView(Ui.text(this, "اضغط المنزلق حتى تختفي الإعدادات وتبقى الكرة والمنزلق بس", 11f, grey))
             earthPanel.addView(blurSeek)
+
+            // Fog-adjust mode: everything else disappears, only the globe and this
+            // slider stay, so the clarity can be judged on the real picture.
+            val blurOnlyText = Ui.text(this, "", 16f, bold = true)
+            val blurOnlySeek = SeekBar(this).apply { max = 100 }
+            val blurOnly = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                background = Ui.card(this@PreviewActivity, Color.argb(190, 12, 18, 28), 22)
+                setPadding(dp(16), dp(12), dp(16), dp(10))
+                visibility = View.GONE
+            }
+            val applyBlur = { p: Int ->
+                blurText.text = "ضبابية الشاشة الرئيسية: " + p + "٪ (يُحفظ)"
+                blurOnlyText.text = "ضبابية الشاشة الرئيسية: " + p + "٪"
+                if (blurSeek.progress != p) blurSeek.progress = p
+                if (blurOnlySeek.progress != p) blurOnlySeek.progress = p
+                Core.prefs(this@PreviewActivity).edit().putInt("earth_home_blur", p).apply()
+                curScreen = "home"
+                e?.setLocked(false, false)
+                e?.setHomeBlur(p / 100f)
+                repaint()
+            }
+            blurOnlySeek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(sb: SeekBar?, p: Int, fromUser: Boolean) {
+                    if (fromUser) applyBlur(p)
+                }
+                override fun onStartTrackingTouch(sb: SeekBar?) {}
+                override fun onStopTrackingTouch(sb: SeekBar?) {}
+            })
+            blurOnly.addView(blurOnlyText)
+            blurOnly.addView(blurOnlySeek)
+            // filled in once the panel and top bar exist (below)
+            var showBlurOnly: () -> Unit = {}
+            var hideBlurOnly: () -> Unit = {}
+            blurOnly.addView(Ui.text(this, "✓ تم", 15f, bold = true).apply {
+                gravity = Gravity.CENTER
+                setPadding(dp(14), dp(8), dp(14), dp(8))
+                background = Ui.card(this@PreviewActivity, off, 14)
+                setOnClickListener { hideBlurOnly() }
+            })
+            // touching the panel slider switches to fog-only mode instead of dragging there
+            blurSeek.setOnTouchListener { _, ev ->
+                if (ev.action == MotionEvent.ACTION_DOWN) showBlurOnly()
+                true
+            }
             earthPanel.addView(Ui.text(this, "▶ جرّب فتح القفل", 14f).apply {
                 setPadding(dp(14), dp(8), dp(14), dp(8))
                 background = Ui.card(this@PreviewActivity, off, 14)
@@ -415,7 +462,22 @@ class PreviewActivity : Activity() {
                 earthScroll.visibility = vis
                 top.visibility = vis
             }
+            root.addView(blurOnly, FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM
+            ).apply { setMargins(dp(12), 0, dp(12), dp(16)) })
+            showBlurOnly = {
+                earthScroll.visibility = View.GONE
+                top.visibility = View.GONE
+                blurOnly.visibility = View.VISIBLE
+                applyBlur(Core.prefs(this@PreviewActivity).getInt("earth_home_blur", 55).coerceIn(0, 100))
+            }
+            hideBlurOnly = {
+                blurOnly.visibility = View.GONE
+                earthScroll.visibility = View.VISIBLE
+                top.visibility = View.VISIBLE
+            }
             onPvTap = { if (previewing) setPreview(false) }
+            if (intent.getBooleanExtra("blur_mode", false)) root.post { showBlurOnly() }
             top.addView(Ui.text(this, "👁 معاينة", 15f, bold = true).apply {
                 setPadding(dp(12), dp(6), dp(12), dp(6))
                 contentDescription = "معاينة الكرة كاملة بدون الأزرار"
