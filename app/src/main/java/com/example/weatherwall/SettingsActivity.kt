@@ -363,6 +363,18 @@ class SettingsActivity : Activity() {
                         bg { if (Core.captureCurrent(this)) "تم أخذ خلفية جهازك." else "تعذّر: ارجع لخلفية عادية من إعدادات الجهاز أو اختر صورة." }
                     }
                 ))
+                if (Fx.earthOn(this)) {
+                    section("🌍  خلفية الكرة الأرضية", listOf(
+                        sliderRow(
+                            "ضبابية الشاشة الرئيسية",
+                            "الكرة ثابتة نفسها بالقفل والرئيسية: واضحة بالقفل، وهاي النسبة تضبّبها بالرئيسية حتى الأيقونات تنقري. اسحب لليمين تزيد ولليسار تقل",
+                            p().getInt("earth_home_blur", 55).coerceIn(0, 100) / 100f
+                        ) { v -> p().edit().putInt("earth_home_blur", Math.round(v * 100)).apply() },
+                        row("شكل الكرة وباقي إعداداتها", "كاملة أو أفق أو مائلة، الإضاءة وأضواء المدن، بشاشة معاينة الكرة") {
+                            startActivity(Intent(this@SettingsActivity, PreviewActivity::class.java))
+                        }
+                    ))
+                }
             }
 
             "effects" -> {
@@ -370,7 +382,7 @@ class SettingsActivity : Activity() {
                 val todOn = Fx.todOn(this)
                 if (Fx.earthOn(this)) {
                     section("🌍  الكرة الأرضية", listOf(
-                        row("إعدادات الكرة", "شكل الكرة الثابت، ضبابية الشاشة الرئيسية، الإضاءة، أضواء المدن والوقت: كلها بشاشة معاينة الكرة") {
+                        row("إعدادات الكرة", "شكل الكرة الثابت والإضاءة وأضواء المدن والوقت بشاشة معاينة الكرة، والضبابية بإعدادات الخلفية") {
                             startActivity(Intent(this@SettingsActivity, PreviewActivity::class.java))
                         }
                     ))

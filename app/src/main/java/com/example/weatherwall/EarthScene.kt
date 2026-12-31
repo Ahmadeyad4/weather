@@ -492,6 +492,9 @@ class EarthScene {
         if (!blurInit) {
             blurNow = blurTarget()
             blurInit = true
+        } else if (!locked) {
+            // the amount was just changed in the wallpaper settings: apply it now
+            blurNow = homeBlur
         }
         retarget(targetView(), synced)
         synced = true
