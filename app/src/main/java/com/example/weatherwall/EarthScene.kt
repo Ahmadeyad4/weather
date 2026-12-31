@@ -1149,6 +1149,7 @@ class EarthScene {
     private var skipMoon = false
     private var frameBmp: Bitmap? = null
     private var tinyBmp: Bitmap? = null
+    private var midBmps: Array<Bitmap>? = null
 
     fun draw(cv: Canvas, w: Int, h: Int) {
         if (w <= 0 || h <= 0) return
@@ -1166,6 +1167,10 @@ class EarthScene {
             frameBmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
             tinyBmp?.recycle()
             tinyBmp = Bitmap.createBitmap(max(4, w / 16), max(4, h / 16), Bitmap.Config.ARGB_8888)
+            midBmps?.forEach { it.recycle() }
+            midBmps = arrayOf(2, 4, 8).map { d ->
+                Bitmap.createBitmap(max(4, w / d), max(4, h / d), Bitmap.Config.ARGB_8888)
+            }.toTypedArray()
         }
         val frame = frameBmp!!
         skipMoon = true
@@ -1174,7 +1179,14 @@ class EarthScene {
         val full = Rect(0, 0, w, h)
         cv.drawBitmap(frame, null, full, bmpPaint)
         val tiny = tinyBmp!!
-        Canvas(tiny).drawBitmap(frame, null, Rect(0, 0, tiny.width, tiny.height), bmpPaint)
+        // shrink in halving steps: one big jump aliases into visible blocks,
+        // stepped shrinking melts detail smoothly like a real blur
+        var srcBmp = frame
+        for (mid in midBmps!!) {
+            Canvas(mid).drawBitmap(srcBmp, null, Rect(0, 0, mid.width, mid.height), bmpPaint)
+            srcBmp = mid
+        }
+        Canvas(tiny).drawBitmap(srcBmp, null, Rect(0, 0, tiny.width, tiny.height), bmpPaint)
         bmpPaint.alpha = (255f * min(1f, blurNow * 1.7f)).toInt().coerceIn(0, 255)
         cv.drawBitmap(tiny, null, full, bmpPaint)
         bmpPaint.alpha = 255
