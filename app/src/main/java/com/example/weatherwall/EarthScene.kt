@@ -1136,9 +1136,9 @@ class EarthScene {
         var cy = h * 0.22f
         if (!locked) {
             // home screen: only the moon moves, drifting slowly back and forth up there
-            val ph = (System.currentTimeMillis() % 600000L) / 600000.0 * 2.0 * PI
-            cx = w * (0.80f + 0.09f * sin(ph).toFloat())
-            cy = h * (0.22f - 0.025f * cos(ph).toFloat())
+            val ph = (System.currentTimeMillis() % 120000L) / 120000.0 * 2.0 * PI
+            cx = w * (0.76f + 0.15f * sin(ph).toFloat())
+            cy = h * (0.205f - 0.035f * cos(ph).toFloat())
         }
         val r = w * 0.055f
         // waxing is lit on the right (on the left south of the equator)
