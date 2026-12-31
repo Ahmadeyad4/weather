@@ -1153,40 +1153,19 @@ class EarthScene {
 
     fun draw(cv: Canvas, w: Int, h: Int) {
         if (w <= 0 || h <= 0) return
-        if (blurNow <= 0.01f) {
-            drawScene(cv, w, h)
-            return
-        }
-        // Frosted home screen: the same scene, drawn small and blown back up so every
-        // detail melts, mixed over the sharp scene by the chosen percentage, with a
-        // dark veil so white icon labels read on the bright side of the globe.
-        val fw = w
-        val fh = h
-        if (frameBmp == null || frameBmp!!.width != fw || frameBmp!!.height != fh) {
-            frameBmp?.recycle()
-            frameBmp = Bitmap.createBitmap(fw, fh, Bitmap.Config.ARGB_8888)
-            tinyBmp?.recycle()
-            tinyBmp = Bitmap.createBitmap(max(4, w / 8), max(4, h / 8), Bitmap.Config.ARGB_8888)
-        }
-        val frame = frameBmp!!
-        val fc = Canvas(frame)
-        fc.scale(fw.toFloat() / w, fh.toFloat() / h)
-        skipMoon = !locked
-        drawScene(fc, w, h)
+        // Home screen at the lock screen's full sharpness: the same scene drawn
+        // directly, no downsampled frost. The slider only lays a dark veil over
+        // it so the icons read; the moon stays sharp and moving above it.
+        skipMoon = !locked && blurNow > 0.01f
+        drawScene(cv, w, h)
         skipMoon = false
-        val full = Rect(0, 0, w, h)
-        cv.drawBitmap(frame, null, full, bmpPaint)
-        val tiny = tinyBmp!!
-        Canvas(tiny).drawBitmap(frame, null, Rect(0, 0, tiny.width, tiny.height), bmpPaint)
-        bmpPaint.alpha = (255f * blurNow).toInt().coerceIn(0, 255)
-        cv.drawBitmap(tiny, null, full, bmpPaint)
-        bmpPaint.alpha = 255
-        paint.style = Paint.Style.FILL
-        paint.shader = null
-        paint.color = Color.argb((110f * blurNow).toInt().coerceIn(0, 255), 4, 8, 18)
-        cv.drawRect(full, paint)
-        // the moon is the one moving thing on the home screen: keep it sharp over the fog
-        if (!locked) drawMoon(cv, w, h)
+        if (blurNow > 0.01f) {
+            paint.style = Paint.Style.FILL
+            paint.shader = null
+            paint.color = Color.argb((110f * blurNow).toInt().coerceIn(0, 255), 4, 8, 18)
+            cv.drawRect(Rect(0, 0, w, h), paint)
+            if (!locked) drawMoon(cv, w, h)
+        }
     }
 
     private fun drawScene(cv: Canvas, w: Int, h: Int) {
