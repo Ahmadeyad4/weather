@@ -1094,26 +1094,9 @@ class EarthScene {
         val cx = w * 0.80f
         val cy = h * 0.22f
         val r = w * 0.055f
-        paint.shader = null
-        paint.style = Paint.Style.FILL
-        paint.color = Color.argb(255, 32, 36, 48)
-        cv.drawCircle(cx, cy, r, paint)
         // waxing is lit on the right (on the left south of the equator)
-        val side = (if (phase < 0.5) 1f else -1f) * (if (userLat < 0) -1f else 1f)
-        val k = kotlin.math.cos(2.0 * PI * phase).toFloat()
-        val lit = Path()
-        for (i in 0..48) {
-            val y = -r + 2f * r * i / 48f
-            val x = cx + side * kotlin.math.sqrt(maxOf(0f, r * r - y * y))
-            if (i == 0) lit.moveTo(x, cy + y) else lit.lineTo(x, cy + y)
-        }
-        for (i in 48 downTo 0) {
-            val y = -r + 2f * r * i / 48f
-            lit.lineTo(cx + side * k * kotlin.math.sqrt(maxOf(0f, r * r - y * y)), cy + y)
-        }
-        lit.close()
-        paint.color = Color.argb(255, 232, 230, 216)
-        cv.drawPath(lit, paint)
+        val litOnRight = (phase < 0.5) != (userLat < 0)
+        MoonArt.draw(cv, cx, cy, r, phase.toFloat(), litOnRight)
     }
 
     // ---------------------------------------------------------------- drawing

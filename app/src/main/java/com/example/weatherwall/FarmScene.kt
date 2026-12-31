@@ -765,38 +765,8 @@ class FarmScene {
             circ(cv, x, y, 16f * u, Color.argb(a, 255, 238, 150))
         }
         if (moonA > 0.02f) {
-            val a = (moonA * 255f).toInt()
-            val x = moonX
-            val y = moonY
-            val r = moonR
-            circ(cv, x, y, r * 2.4f, Color.argb((a * moonK * 0.12f).toInt(), 200, 215, 255))
-            circ(cv, x, y, r * 1.6f, Color.argb((a * moonK * 0.16f).toInt(), 220, 228, 255))
-            // the dark side, faintly lit by the earth
-            circ(cv, x, y, r, Color.argb((a * 0.28f).toInt(), 96, 108, 140))
-            val c = cos(moonF * 6.2832f)
-            val waxing = moonF < 0.5f
-            val flip = (!waxing) != south
-            val rc = max(abs(c) * r, 0.6f)
-            cv.save()
-            if (flip) cv.scale(-1f, 1f, x, y)
-            rf.set(x - r, y - r, x + r, y + r)
-            path.reset()
-            path.arcTo(rf, -90f, 180f, true)
-            rf2.set(x - rc, y - r, x + rc, y + r)
-            path.arcTo(rf2, 90f, if (c > 0f) -180f else 180f, false)
-            path.close()
-            fill(Color.argb(a, 244, 240, 214))
-            cv.drawPath(path, p)
-            cv.save()
-            cv.clipPath(path)
-            val mc = Color.argb((a * 0.22f).toInt(), 150, 150, 135)
-            circ(cv, x - 0.28f * r, y - 0.22f * r, 0.26f * r, mc)
-            circ(cv, x + 0.22f * r, y - 0.32f * r, 0.18f * r, mc)
-            circ(cv, x + 0.06f * r, y + 0.26f * r, 0.30f * r, mc)
-            circ(cv, x - 0.40f * r, y + 0.30f * r, 0.14f * r, mc)
-            circ(cv, x + 0.45f * r, y + 0.08f * r, 0.12f * r, mc)
-            cv.restore()
-            cv.restore()
+            // waxing is lit on the right, mirrored south of the equator
+            MoonArt.draw(cv, moonX, moonY, moonR, moonF, (moonF < 0.5f) != south, moonA)
         }
     }
 

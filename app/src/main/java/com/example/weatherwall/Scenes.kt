@@ -131,8 +131,7 @@ object Scenes {
     private fun night(cv: Canvas, W: Float, H: Float, r: Random) {
         fillGrad(cv, W, 0f, H, cols(0xFF050818, 0xFF101B3D, 0xFF24366B))
         stars(cv, W, H, r, 170, 0.7f)
-        glow(cv, 0.72f * W, 0.2f * H, 0.18f * W, col(0x55F4F1E0))
-        disc(cv, 0.72f * W, 0.2f * H, 0.065f * W, col(0xFFF4F1E0))
+        MoonArt.draw(cv, 0.72f * W, 0.2f * H, 0.065f * W)
         ridge(cv, W, H, 0.80f * H, 0.035f * H, 1.5f, 0.5f, col(0xFF0A1128))
         ridge(cv, W, H, 0.90f * H, 0.03f * H, 2f, 2f, col(0xFF050A1A))
     }
@@ -158,8 +157,7 @@ object Scenes {
     private fun city(cv: Canvas, W: Float, H: Float, r: Random) {
         fillGrad(cv, W, 0f, H, cols(0xFF0B1026, 0xFF1C2550, 0xFF3B3566))
         stars(cv, W, H, r, 90, 0.5f)
-        glow(cv, 0.25f * W, 0.18f * H, 0.16f * W, col(0x44F4F1E0))
-        disc(cv, 0.25f * W, 0.18f * H, 0.05f * W, col(0xFFF4F1E0))
+        MoonArt.draw(cv, 0.25f * W, 0.18f * H, 0.05f * W)
         val p = Paint()
         for (layer in 0..1) {
             p.color = if (layer == 0) col(0xFF141A38) else col(0xFF080B18)
