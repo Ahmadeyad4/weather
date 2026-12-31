@@ -119,7 +119,7 @@ class RainWallpaperService : WallpaperService() {
          */
         private fun checkLock(force: Boolean) {
             val now = System.currentTimeMillis()
-            if (!force && now - lastLockCheck < 120L) return
+            if (!force && now - lastLockCheck < 30L) return
             lastLockCheck = now
             val km = getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager ?: return
             val l = try { km.isKeyguardLocked } catch (e: Throwable) { false }
@@ -128,9 +128,10 @@ class RainWallpaperService : WallpaperService() {
                 Core.prefs(this@RainWallpaperService).edit().putBoolean("saw_keyguard", true).apply()
             }
             if (force || l != lockedNow) {
-                val glide = !force && visible
                 lockedNow = l
-                earthScene.setLocked(l, glide)
+                // no fade: the home darkening applies the instant the phone unlocks,
+                // so the home screen never flashes clear first
+                earthScene.setLocked(l, false)
             }
         }
 
