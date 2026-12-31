@@ -109,7 +109,7 @@ class GalleryActivity : Activity() {
         val th = 252
         val g = gen
         Thread {
-            val seaBmp: Bitmap? = try { Scenes.render("sea", 360, 640) } catch (ex: Throwable) { null }
+            val seaBmp: Bitmap? = try { Scenes.render("sea", 360, 640, this) } catch (ex: Throwable) { null }
             val earthBmp: Bitmap? = try { earthThumb(wide, th) } catch (ex: Throwable) { null }
             runOnUiThread {
                 if (g != gen || isFinishing) return@runOnUiThread
@@ -232,7 +232,7 @@ class GalleryActivity : Activity() {
                 if (g != gen) return@Thread
                 val bmp: Bitmap? = try {
                     when (it.kind) {
-                        "s" -> Scenes.render(it.key, tw, th)
+                        "s" -> Scenes.render(it.key, tw, th, this)
                         "f" -> farmThumb(tw, th)
                         "e" -> earthThumb(tw, th)
                         else -> Scenes.loadAsset(this, it.key, tw)
@@ -291,7 +291,7 @@ class GalleryActivity : Activity() {
         Thread {
             try {
                 val dm = resources.displayMetrics
-                val bmp = if (it.kind == "s") Scenes.render(it.key, dm.widthPixels, dm.heightPixels)
+                val bmp = if (it.kind == "s") Scenes.render(it.key, dm.widthPixels, dm.heightPixels, this)
                 else Scenes.loadAsset(this, it.key, dm.widthPixels) ?: throw IllegalStateException("تعذّر فتح الصورة")
                 Core.saveBitmap(this, bmp)
                 runOnUiThread {

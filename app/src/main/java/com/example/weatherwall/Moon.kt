@@ -1,6 +1,8 @@
 package com.example.weatherwall
 
+import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.BlurMaskFilter
 import android.graphics.Canvas
 import android.graphics.Color
@@ -10,6 +12,7 @@ import android.graphics.Path
 import android.graphics.RadialGradient
 import android.graphics.RectF
 import android.graphics.Shader
+import android.util.Base64
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.max
@@ -17,14 +20,37 @@ import kotlin.math.sqrt
 import kotlin.random.Random
 
 /**
- * One moon for every scene, drawn from a cached procedural surface instead of a flat disc:
- * the dark maria, craters with a lit rim and a shadowed wall, fine grain, a soft glow and
- * shading that deepens toward the terminator and the limb. The phase is the real one, so a
- * quarter moon is a textured half, not a pale semicircle.
+ * One moon for every scene: the real lunar surface from NASA, not a flat disc.
+ *
+ * The picture in assets/moon.webp.b64 is the near side rendered from NASA's CGI Moon Kit
+ * colour map (Lunar Reconnaissance Orbiter LROC Wide Angle Camera mosaic, Scientific
+ * Visualization Studio ID 4720, https://svs.gsfc.nasa.gov/4720), projected as the disc we
+ * see from Earth. It ships inside the app, so the wallpaper needs no network for it; it is
+ * stored base64-encoded only because that is how it could be committed. If it ever fails
+ * to decode, the procedural surface below stands in.
+ *
+ * The phase is the real one, so a quarter moon is a textured half, not a pale semicircle,
+ * with a soft glow and shading that deepens toward the terminator and the limb.
  */
 object MoonArt {
 
     private var surface: Bitmap? = null
+    private var photo: Bitmap? = null
+    private var triedPhoto = false
+
+    /** Loads the NASA picture once. Safe to call from every scene's sync. */
+    @Synchronized
+    fun load(c: Context) {
+        if (triedPhoto) return
+        triedPhoto = true
+        photo = try {
+            val text = c.assets.open("moon.webp.b64").bufferedReader().use { it.readText() }
+            val bytes = Base64.decode(text, Base64.DEFAULT)
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+        } catch (e: Throwable) {
+            null
+        }
+    }
 
     /**
      * @param phase 0 = new, 0.25 = first quarter, 0.5 = full, 0.75 = last quarter
@@ -42,7 +68,7 @@ object MoonArt {
         val side = if (litOnRight) 1f else -1f
         val p = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
         val dest = RectF(cx - r, cy - r, cx + r, cy + r)
-        val bmp = surface()
+        val bmp = photo ?: surface()
 
         // halo, strongest at full moon and gone at new moon
         if (lit > 0.02f) {

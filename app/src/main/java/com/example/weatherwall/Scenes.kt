@@ -100,7 +100,8 @@ object Scenes {
         cv.drawPath(path, p)
     }
 
-    fun render(id: String, w: Int, h: Int): Bitmap {
+    fun render(id: String, w: Int, h: Int, c: Context? = null): Bitmap {
+        if (c != null) MoonArt.load(c)
         val b = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         val cv = Canvas(b)
         val r = Random(id.hashCode())

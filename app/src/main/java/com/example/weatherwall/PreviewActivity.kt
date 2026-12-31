@@ -75,7 +75,7 @@ class PreviewView(ctx: Context) : View(ctx) {
                 d.setBounds(0, 0, width, height)
                 d.draw(Canvas(g))
                 g
-            } else Scenes.render("city", width, height)
+            } else Scenes.render("city", width, height, context)
         } catch (e: Throwable) { null }
         if (src == null) return
         try {

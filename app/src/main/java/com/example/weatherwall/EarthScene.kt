@@ -460,6 +460,7 @@ class EarthScene {
 
     /** Reads the chosen place and the battery saver, and starts loading the pictures if needed. [wait] decodes right here. */
     fun sync(c: Context, wait: Boolean = false) {
+        MoonArt.load(c)
         val p = Core.prefs(c)
         val la = p.getFloat("lat", Core.DEF_LAT).toDouble()
         val lo = p.getFloat("lon", Core.DEF_LON).toDouble()

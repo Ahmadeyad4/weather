@@ -302,6 +302,6 @@ object Fx {
             } catch (e: Throwable) {
             }
         }
-        return try { Scenes.render("city", 360, 640) } catch (e: Throwable) { null }
+        return try { Scenes.render("city", 360, 640, c) } catch (e: Throwable) { null }
     }
 }

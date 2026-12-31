@@ -195,6 +195,7 @@ class FarmScene {
 
     /** Reads the clock, sunrise/sunset and the hemisphere (for the season) from the app settings. */
     fun sync(c: Context) {
+        MoonArt.load(c)
         val pr = Core.prefs(c)
         val now = System.currentTimeMillis()
         val off = if (pr.contains("utc_off")) pr.getInt("utc_off", 0) else java.util.TimeZone.getDefault().getOffset(now) / 1000
