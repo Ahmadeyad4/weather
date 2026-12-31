@@ -582,9 +582,9 @@ class EarthScene {
     private var animating = false
 
     /**
-     * Home screen: a fixed, clean globe. No rain, snow, fog, dust, lightning or grey weather cover is drawn at all,
-     * so the icons sit on a calm picture. The sun and the glide between the two views keep working.
-     * The weather only shows on the lock screen.
+     * Home screen: a fixed, clean globe with no clouds and no weather at all, so the
+     * icons sit on a calm picture. Everything holds still there except the moon.
+     * Clouds and weather only show on the lock screen.
      */
     var still = false
         set(v) {
@@ -607,7 +607,7 @@ class EarthScene {
         // the clouds drift with the wind (the globe picture is redrawn from time to time, see draw)
         cloudShift = (cloudShift + dt * (0.0004f + 0.0008f * wWind)) % 1f
         stepWeather(dt)
-        if (now - sunAt > 20000L || sunAt == 0L) {
+        if ((now - sunAt > 20000L || sunAt == 0L) && !(still && !locked)) {
             updateSun(now + timeOffsetMs)
             dirty = true
         }
@@ -944,7 +944,7 @@ class EarthScene {
         val cosCore = cos(5.0 * d2r).toFloat()
         val oc = if (still) 0f else overcast
         val shift = cloudShift
-        val hasClouds = cloud != null
+        val hasClouds = cloud != null && locked   // home screen: a clean globe, no clouds
         val stride = gw
 
         java.util.Arrays.fill(pix, 0, stride * bh, 0)
@@ -1132,8 +1132,14 @@ class EarthScene {
         // days since a known new moon (6 Jan 2000), as a part of one lunar month
         val days = (System.currentTimeMillis() + timeOffsetMs - 947182440000L) / 86400000.0
         val phase = (days / 29.530588853) % 1.0
-        val cx = w * 0.80f
-        val cy = h * 0.22f
+        var cx = w * 0.80f
+        var cy = h * 0.22f
+        if (!locked) {
+            // home screen: only the moon moves, drifting slowly back and forth up there
+            val ph = (System.currentTimeMillis() % 600000L) / 600000.0 * 2.0 * PI
+            cx = w * (0.80f + 0.09f * sin(ph).toFloat())
+            cy = h * (0.22f - 0.025f * cos(ph).toFloat())
+        }
         val r = w * 0.055f
         // waxing is lit on the right (on the left south of the equator)
         val litOnRight = (phase < 0.5) != (userLat < 0)
@@ -1243,7 +1249,7 @@ class EarthScene {
 
         if (!still) drawWeather(cv, w)
         marker(cv, w)
-        drawIss(cv, w)
+        if (locked) drawIss(cv, w)
     }
 
     /** A small, simple mark on the person's place: a bright dot with two slow rings that spread out and fade. */
