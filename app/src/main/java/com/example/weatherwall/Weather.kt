@@ -95,6 +95,7 @@ object Weather {
     class Source(val id: String, val name: String, val desc: String)
 
     val sources = listOf(
+        Source("blend", "مزيج النماذج", "يدمج الأوروبي والأمريكي والألماني بمتوسط واحد، أقرب لطريقة گوگل"),
         Source("auto", "Open-Meteo (تلقائي)", "يختار تلقائياً أنسب نموذج لمنطقتك"),
         Source("ecmwf", "ECMWF", "النموذج الأوروبي، عادةً الأدق عالمياً"),
         Source("gfs", "GFS", "النموذج الأمريكي (NOAA)"),
@@ -102,7 +103,7 @@ object Weather {
         Source("met", "MET Norway", "الأرصاد النرويجية، مصدر مستقل عن Open-Meteo")
     )
 
-    fun source(c: Context): String = Core.prefs(c).getString("src", "auto") ?: "auto"
+    fun source(c: Context): String = Core.prefs(c).getString("src", "blend") ?: "blend"
 
     fun sourceLabel(id: String): String = (sources.firstOrNull { it.id == id } ?: sources[0]).name
 
@@ -126,8 +127,89 @@ object Weather {
             })
     )
 
-    private fun fetch(id: String, lat: Float, lon: Float): String =
-        if (id == "met") fetchMet(lat, lon) else fetchOm(id, lat, lon)
+    private fun fetch(id: String, lat: Float, lon: Float): String = when (id) {
+        "met" -> fetchMet(lat, lon)
+        "blend" -> fetchBlend(lat, lon)
+        else -> fetchOm(id, lat, lon)
+    }
+
+    /**
+     * Google does not publish one model's numbers: it blends several agencies' models with
+     * its own. This does the same with the three models Open-Meteo gives us for free, so
+     * the numbers land nearer Google's than any single model does. Averages for the values,
+     * majority vote for the weather code, circular mean for the wind direction.
+     */
+    private fun fetchBlend(lat: Float, lon: Float): String {
+        val models = listOf("ecmwf", "gfs", "icon")
+        val all = ArrayList<JSONObject>()
+        for (m in models) try { all.add(JSONObject(fetchOm(m, lat, lon))) } catch (e: Exception) {}
+        if (all.isEmpty()) throw IllegalStateException("no model answered")
+        if (all.size == 1) return all[0].toString()
+
+        fun avg(values: List<Double>): Double {
+            val v = values.filter { !it.isNaN() }
+            return if (v.isEmpty()) Double.NaN else v.average()
+        }
+        fun mode(values: List<Int>): Int =
+            values.groupingBy { it }.eachCount().maxByOrNull { it.value }?.key ?: values[0]
+        fun curNum(key: String) = avg(all.map { it.getJSONObject("current").optDouble(key, Double.NaN) })
+        fun curCode() = mode(all.map { it.getJSONObject("current").optInt("weather_code") })
+        fun hourNum(key: String, i: Int) =
+            avg(all.map { it.getJSONObject("hourly").optJSONArray(key)?.optDouble(i, Double.NaN) ?: Double.NaN })
+        fun hourCode(i: Int) = mode(all.map { it.getJSONObject("hourly").getJSONArray("weather_code").optInt(i) })
+        fun dayNum(key: String, i: Int) =
+            avg(all.map { it.getJSONObject("daily").optJSONArray(key)?.optDouble(i, Double.NaN) ?: Double.NaN })
+        fun dayCode(i: Int) = mode(all.map { it.getJSONObject("daily").getJSONArray("weather_code").optInt(i) })
+
+        // wind direction is a circle: average the arrows, not the degrees
+        var sx = 0.0; var sy = 0.0; var sn = 0
+        for (j in all) {
+            val d = j.getJSONObject("current").optDouble("wind_direction_10m", Double.NaN)
+            if (!d.isNaN()) { sx += Math.sin(Math.toRadians(d)); sy += Math.cos(Math.toRadians(d)); sn++ }
+        }
+        val windDir = if (sn == 0) Double.NaN
+            else (Math.toDegrees(Math.atan2(sx / sn, sy / sn)) + 360.0) % 360.0
+
+        val base = all[0]
+        val cur = JSONObject()
+            .put("time", base.getJSONObject("current").getString("time"))
+            .put("temperature_2m", curNum("temperature_2m"))
+            .put("apparent_temperature", curNum("apparent_temperature"))
+            .put("relative_humidity_2m", Math.round(curNum("relative_humidity_2m")).toInt())
+            .put("weather_code", curCode())
+            .put("wind_speed_10m", curNum("wind_speed_10m"))
+            .put("is_day", base.getJSONObject("current").optInt("is_day", 1))
+            .put("precipitation", curNum("precipitation"))
+        if (!windDir.isNaN()) cur.put("wind_direction_10m", windDir)
+
+        val bh = base.getJSONObject("hourly")
+        val hTime = bh.getJSONArray("time")
+        val hTemp = JSONArray(); val hCode = JSONArray(); val hProb = JSONArray()
+        for (i in 0 until hTime.length()) {
+            hTemp.put(hourNum("temperature_2m", i)); hCode.put(hourCode(i))
+            val pr = hourNum("precipitation_probability", i)
+            hProb.put(if (pr.isNaN()) JSONObject.NULL else Math.round(pr).toInt())
+        }
+
+        val bd = base.getJSONObject("daily")
+        val dTime = bd.getJSONArray("time")
+        val dCode = JSONArray(); val dMax = JSONArray(); val dMin = JSONArray(); val dUv = JSONArray()
+        for (i in 0 until dTime.length()) {
+            dCode.put(dayCode(i)); dMax.put(dayNum("temperature_2m_max", i))
+            dMin.put(dayNum("temperature_2m_min", i)); dUv.put(dayNum("uv_index_max", i))
+        }
+
+        return JSONObject()
+            .put("utc_offset_seconds", base.optInt("utc_offset_seconds", 0))
+            .put("current", cur)
+            .put("hourly", JSONObject().put("time", hTime).put("temperature_2m", hTemp)
+                .put("weather_code", hCode).put("precipitation_probability", hProb))
+            .put("daily", JSONObject().put("time", dTime).put("weather_code", dCode)
+                .put("temperature_2m_max", dMax).put("temperature_2m_min", dMin)
+                .put("sunrise", bd.getJSONArray("sunrise")).put("sunset", bd.getJSONArray("sunset"))
+                .put("uv_index_max", dUv))
+            .toString()
+    }
 
     fun load(c: Context): Forecast {
         val p = Core.prefs(c)
