@@ -1153,7 +1153,7 @@ class EarthScene {
         // Home screen at the lock screen's full sharpness: the same scene drawn
         // directly, no downsampled frost. The slider only lays a dark veil over
         // it so the icons read; the moon stays sharp and moving above it.
-        skipMoon = !locked && blurNow > 0.01f
+        skipMoon = blurNow > 0.01f
         drawScene(cv, w, h)
         skipMoon = false
         if (blurNow > 0.01f) {
@@ -1161,7 +1161,7 @@ class EarthScene {
             paint.shader = null
             paint.color = Color.argb((110f * blurNow).toInt().coerceIn(0, 255), 4, 8, 18)
             cv.drawRect(Rect(0, 0, w, h), paint)
-            if (!locked) drawMoon(cv, w, h)
+            drawMoon(cv, w, h)
         }
     }
 
