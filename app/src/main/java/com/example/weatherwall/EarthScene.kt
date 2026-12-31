@@ -1114,7 +1114,9 @@ class EarthScene {
     }
 
     private fun ensureGlobe(w: Int, h: Int) {
-        val maxW = (if (lite) 300 else 460).coerceAtMost(w)
+        // the globe is fixed now, so render it at (near) screen resolution: the old
+        // 460px picture stretched over the whole screen showed its pixels
+        val maxW = (if (lite) 540 else 1080).coerceAtMost(w)
         val maxH = ((maxW.toLong() * h) / w).toInt().coerceAtLeast(1) + 1
         if (globe != null && gw == maxW && gh == maxH) return
         globe?.recycle()
@@ -1151,8 +1153,8 @@ class EarthScene {
         // Frosted home screen: the same scene, drawn small and blown back up so every
         // detail melts, mixed over the sharp scene by the chosen percentage, with a
         // dark veil so white icon labels read on the bright side of the globe.
-        val fw = max(8, w / 2)
-        val fh = max(8, h / 2)
+        val fw = w
+        val fh = h
         if (frameBmp == null || frameBmp!!.width != fw || frameBmp!!.height != fh) {
             frameBmp?.recycle()
             frameBmp = Bitmap.createBitmap(fw, fh, Bitmap.Config.ARGB_8888)
@@ -1212,7 +1214,8 @@ class EarthScene {
         if (ready) {
             ensureGlobe(w, h)
             val now = System.currentTimeMillis()
-            val gap = if (animating || morph < 1f) 0L else if (cloud != null && !still) (if (lite) 3000L else 1200L) else 20000L
+            // high resolution is dearer to paint, and the clouds drift slowly: repaint less often
+            val gap = if (animating || morph < 1f) 0L else if (cloud != null && !still) (if (lite) 6000L else 4000L) else 20000L
             if (dirty || now - lastRender >= gap) {
                 val q = if (morph < 1f) glideQuality() else if (animating) 0.6f else 1f
                 val bw = max(8, (gw * q).toInt())
