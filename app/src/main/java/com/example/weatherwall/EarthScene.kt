@@ -1137,8 +1137,8 @@ class EarthScene {
         if (!locked) {
             // home screen: only the moon moves, drifting slowly back and forth up there
             val ph = (System.currentTimeMillis() % 120000L) / 120000.0 * 2.0 * PI
-            cx = w * (0.76f + 0.15f * sin(ph).toFloat())
-            cy = h * (0.205f - 0.035f * cos(ph).toFloat())
+            cx = w * (0.70f + 0.18f * sin(ph).toFloat())
+            cy = h * (0.29f - 0.03f * cos(ph).toFloat())
         }
         val r = w * 0.055f
         // waxing is lit on the right (on the left south of the equator)
@@ -1147,6 +1147,7 @@ class EarthScene {
     }
 
     // ---------------------------------------------------------------- drawing
+    private var skipMoon = false
     private var frameBmp: Bitmap? = null
     private var tinyBmp: Bitmap? = null
 
@@ -1165,12 +1166,14 @@ class EarthScene {
             frameBmp?.recycle()
             frameBmp = Bitmap.createBitmap(fw, fh, Bitmap.Config.ARGB_8888)
             tinyBmp?.recycle()
-            tinyBmp = Bitmap.createBitmap(max(4, w / 18), max(4, h / 18), Bitmap.Config.ARGB_8888)
+            tinyBmp = Bitmap.createBitmap(max(4, w / 8), max(4, h / 8), Bitmap.Config.ARGB_8888)
         }
         val frame = frameBmp!!
         val fc = Canvas(frame)
         fc.scale(fw.toFloat() / w, fh.toFloat() / h)
+        skipMoon = !locked
         drawScene(fc, w, h)
+        skipMoon = false
         val full = Rect(0, 0, w, h)
         cv.drawBitmap(frame, null, full, bmpPaint)
         val tiny = tinyBmp!!
@@ -1182,6 +1185,8 @@ class EarthScene {
         paint.shader = null
         paint.color = Color.argb((110f * blurNow).toInt().coerceIn(0, 255), 4, 8, 18)
         cv.drawRect(full, paint)
+        // the moon is the one moving thing on the home screen: keep it sharp over the fog
+        if (!locked) drawMoon(cv, w, h)
     }
 
     private fun drawScene(cv: Canvas, w: Int, h: Int) {
@@ -1196,7 +1201,7 @@ class EarthScene {
             cv.drawCircle(starX[i], starY[i], (0.9f + 0.7f * a) * w / 540f, paint)
         }
 
-        drawMoon(cv, w, h)
+        if (!skipMoon) drawMoon(cv, w, h)
 
         layout(w, h)
         val R = camR
