@@ -341,7 +341,7 @@ class PreviewActivity : Activity() {
                 e?.sync(this)
                 repaint()
             })
-            earthPanel.addView(Ui.text(this, "المعاينة: القفل واضحة، والتعتيم نفسه بالشاشتين حتى ما يبين تبديل", 12f, grey).apply { setPadding(0, dp(10), 0, 0) })
+            earthPanel.addView(Ui.text(this, "المعاينة: القفل واضحة، والضبابية نفسها بالشاشتين حتى ما يبين تبديل", 12f, grey).apply { setPadding(0, dp(10), 0, 0) })
             earthPanel.addView(chipRow(listOf("lock" to "🔒 شاشة القفل", "home" to "🏠 الشاشة الرئيسية"), screenChips) { k ->
                 curScreen = k
                 e?.setLocked(k == "lock", true)
@@ -352,11 +352,11 @@ class PreviewActivity : Activity() {
                 max = 100
                 progress = Core.prefs(this@PreviewActivity).getInt("earth_home_blur", 55).coerceIn(0, 100)
             }
-            blurText.text = "تعتيم الخلفية: " + blurSeek.progress + "٪ (يُحفظ)"
+            blurText.text = "ضبابية الخلفية: " + blurSeek.progress + "٪ (يُحفظ)"
             blurSeek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                 override fun onProgressChanged(sb: SeekBar?, p: Int, fromUser: Boolean) {
                     if (!fromUser) return
-                    blurText.text = "تعتيم الخلفية: " + p + "٪ (يُحفظ)"
+                    blurText.text = "ضبابية الخلفية: " + p + "٪ (يُحفظ)"
                     Core.prefs(this@PreviewActivity).edit().putInt("earth_home_blur", p).apply()
                     curScreen = "home"
                     e?.setLocked(false, false)
@@ -381,8 +381,8 @@ class PreviewActivity : Activity() {
                 visibility = View.GONE
             }
             val applyBlur = { p: Int ->
-                blurText.text = "تعتيم الخلفية: " + p + "٪ (يُحفظ)"
-                blurOnlyText.text = "تعتيم الخلفية: " + p + "٪"
+                blurText.text = "ضبابية الخلفية: " + p + "٪ (يُحفظ)"
+                blurOnlyText.text = "ضبابية الخلفية: " + p + "٪"
                 if (blurSeek.progress != p) blurSeek.progress = p
                 if (blurOnlySeek.progress != p) blurOnlySeek.progress = p
                 Core.prefs(this@PreviewActivity).edit().putInt("earth_home_blur", p).apply()
