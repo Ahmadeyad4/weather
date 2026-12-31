@@ -124,8 +124,8 @@ class EarthScene {
     /** The one view both screens show. */
     private fun targetView() = lockView
 
-    /** The same darkening on both screens, so nothing appears or vanishes on unlock. */
-    private fun blurTarget() = homeBlur
+    /** Clear on the lock screen, foggy on the home screen; the change fades with unlocking. */
+    private fun blurTarget() = if (locked) 0f else homeBlur
 
     private fun retarget(nv: Int, animate: Boolean) {
         if (!animate) {
@@ -619,7 +619,7 @@ class EarthScene {
         val bt = blurTarget()
         if (abs(blurNow - bt) > 0.005f) {
             // the fog settles in about half a second after unlocking
-            val step = dtRaw / 0.5f
+            val step = dtRaw / 0.35f
             blurNow = if (bt > blurNow) min(bt, blurNow + step) else max(bt, blurNow - step)
             dirty = true
         } else if (blurNow != bt) {
@@ -944,7 +944,9 @@ class EarthScene {
         val cosCore = cos(5.0 * d2r).toFloat()
         val oc = if (still) 0f else overcast
         val shift = cloudShift
-        val hasClouds = cloud != null && locked   // home screen: a clean globe, no clouds
+        // clouds fade out as the home fog fades in, and back in on locking
+        val cloudScale = if (homeBlur > 0.01f) (1f - blurNow / homeBlur).coerceIn(0f, 1f) else if (locked) 1f else 0f
+        val hasClouds = cloud != null && cloudScale > 0.01f
         val stride = gw
 
         java.util.Arrays.fill(pix, 0, stride * bh, 0)
@@ -1060,7 +1062,7 @@ class EarthScene {
                 }
                 // clouds
                 if (hasClouds) {
-                    var ca = cloudAt(u + shift - floor(u + shift), v) * 0.9f
+                    var ca = cloudAt(u + shift - floor(u + shift), v) * 0.9f * cloudScale
                     val cosd = px * vx + py * vy + pz * vz
                     if (cosd > cosNear) {
                         val m = ss(cosNear, cosCore, cosd)
@@ -1154,11 +1156,11 @@ class EarthScene {
             drawScene(cv, w, h)
             return
         }
-        // The same fog and darkening on lock and home, so nothing appears or
-        // vanishes when the phone unlocks. The scene is drawn small and blown
+        // Fog and darkening on the home screen only, fading in as the phone
+        // unlocks. The scene is drawn small and blown
         // back up so detail melts, mixed over the sharp scene by the chosen
         // percentage, with a dark veil so icon labels read. The moon stays
-        // sharp above the fog on both screens.
+        // sharp above the fog.
         if (frameBmp == null || frameBmp!!.width != w || frameBmp!!.height != h) {
             frameBmp?.recycle()
             frameBmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)

@@ -129,9 +129,8 @@ class RainWallpaperService : WallpaperService() {
             }
             if (force || l != lockedNow) {
                 lockedNow = l
-                // no fade: the home darkening applies the instant the phone unlocks,
-                // so the home screen never flashes clear first
-                earthScene.setLocked(l, false)
+                // fade with the unlock animation, so the fog settles in smoothly
+                earthScene.setLocked(l, visible)
             }
         }
 
