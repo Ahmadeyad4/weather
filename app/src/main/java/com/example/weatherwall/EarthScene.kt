@@ -1132,13 +1132,14 @@ class EarthScene {
         // days since a known new moon (6 Jan 2000), as a part of one lunar month
         val days = (System.currentTimeMillis() + timeOffsetMs - 947182440000L) / 86400000.0
         val phase = (days / 29.530588853) % 1.0
+        // one place on both screens; on the home screen it drifts around that same place
         var cx = w * 0.80f
-        var cy = h * 0.22f
+        var cy = h * 0.29f
         if (!locked) {
             // home screen: only the moon moves, drifting slowly back and forth up there
             val ph = (System.currentTimeMillis() % 120000L) / 120000.0 * 2.0 * PI
-            cx = w * (0.70f + 0.18f * sin(ph).toFloat())
-            cy = h * (0.29f - 0.03f * cos(ph).toFloat())
+            cx = w * (0.80f + 0.08f * sin(ph).toFloat())
+            cy = h * (0.29f - 0.02f * cos(ph).toFloat())
         }
         val r = w * 0.055f
         // waxing is lit on the right (on the left south of the equator)
