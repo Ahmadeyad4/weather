@@ -137,6 +137,8 @@ class RainWallpaperService : WallpaperService() {
 
         override fun onSurfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
             super.onSurfaceChanged(holder, format, width, height)
+            // one screen-sized picture, no scrolling crop: the same scene on lock and home
+            try { wallpaperManager.suggestDesiredDimensions(width, height) } catch (e: Throwable) {}
             fx.resize(width, height)
             needsWarm = true
             loadBase()

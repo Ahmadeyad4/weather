@@ -1132,9 +1132,11 @@ class EarthScene {
         // days since a known new moon (6 Jan 2000), as a part of one lunar month
         val days = (System.currentTimeMillis() + timeOffsetMs - 947182440000L) / 86400000.0
         val phase = (days / 29.530588853) % 1.0
-        // fixed in one place on both screens: no drift, no jump on unlocking
+        // fixed in one place on both screens: no drift, no jump on unlocking.
+        // y comes from the width, not the height: the lock and home surfaces can
+        // differ in height, and a height-based y made the moon shift between them
         val cx = w * 0.80f
-        val cy = h * 0.29f
+        val cy = w * 0.63f
         val r = w * 0.055f
         // waxing is lit on the right (on the left south of the equator)
         val litOnRight = (phase < 0.5) != (userLat < 0)
