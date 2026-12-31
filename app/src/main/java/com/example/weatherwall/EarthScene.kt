@@ -1165,7 +1165,7 @@ class EarthScene {
             frameBmp?.recycle()
             frameBmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
             tinyBmp?.recycle()
-            tinyBmp = Bitmap.createBitmap(max(4, w / 8), max(4, h / 8), Bitmap.Config.ARGB_8888)
+            tinyBmp = Bitmap.createBitmap(max(4, w / 16), max(4, h / 16), Bitmap.Config.ARGB_8888)
         }
         val frame = frameBmp!!
         skipMoon = true
@@ -1175,12 +1175,12 @@ class EarthScene {
         cv.drawBitmap(frame, null, full, bmpPaint)
         val tiny = tinyBmp!!
         Canvas(tiny).drawBitmap(frame, null, Rect(0, 0, tiny.width, tiny.height), bmpPaint)
-        bmpPaint.alpha = (255f * blurNow).toInt().coerceIn(0, 255)
+        bmpPaint.alpha = (255f * min(1f, blurNow * 1.7f)).toInt().coerceIn(0, 255)
         cv.drawBitmap(tiny, null, full, bmpPaint)
         bmpPaint.alpha = 255
         paint.style = Paint.Style.FILL
         paint.shader = null
-        paint.color = Color.argb((110f * blurNow).toInt().coerceIn(0, 255), 4, 8, 18)
+        paint.color = Color.argb((70f * blurNow).toInt().coerceIn(0, 255), 4, 8, 18)
         cv.drawRect(full, paint)
         drawMoon(cv, w, h)
     }
