@@ -1201,8 +1201,15 @@ class EarthScene {
             srcBmp = mid
         }
         Canvas(tiny).drawBitmap(srcBmp, null, Rect(0, 0, tiny.width, tiny.height), bmpPaint)
+        // grow back in doubling steps too: one big upscale shows blocks,
+        // stepped growth melts them into a smooth blur
+        var upBmp = tiny
+        for (mid in midBmps!!.reversedArray()) {
+            Canvas(mid).drawBitmap(upBmp, null, Rect(0, 0, mid.width, mid.height), bmpPaint)
+            upBmp = mid
+        }
         bmpPaint.alpha = (255f * min(1f, blurNow * 1.7f)).toInt().coerceIn(0, 255)
-        cv.drawBitmap(tiny, null, full, bmpPaint)
+        cv.drawBitmap(upBmp, null, full, bmpPaint)
         bmpPaint.alpha = 255
         paint.style = Paint.Style.FILL
         paint.shader = null
