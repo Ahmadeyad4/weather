@@ -147,7 +147,7 @@ class SettingsActivity : Activity() {
             .setPositiveButton("إعادة ضبط") { _, _ ->
                 val e = p().edit()
                 listOf(
-                    "rain_style", "tod", "dim", "dust_on", "lightning", "saver", "farm_on", "earth_on", "earth_view", "earth_view_lock", "earth_home_blur", "earth_fixed", "earth_lights", "sound", "snd_vol",
+                    "rain_style", "tod", "dim", "dust_on", "lightning", "saver", "farm_on", "earth_on", "earth_view", "earth_view_lock", "earth_home_blur", "earth_home_dark", "earth_fixed", "earth_lights", "sound", "snd_vol",
                     "quiet_on", "quiet_from", "quiet_to", "wunit", "unit", "home", "src", "src_used"
                 ).forEach { e.remove(it) }
                 e.putString("last", "").apply()
@@ -370,6 +370,11 @@ class SettingsActivity : Activity() {
                             "الكرة ثابتة نفسها بالقفل والرئيسية: القفل واضح والرئيسية ضبابية حتى الأيقونات تنقري، وتنزل بنعومة ويا فتح القفل. اسحب لليمين تزيد ولليسار تقل",
                             p().getInt("earth_home_blur", 55).coerceIn(0, 100) / 100f
                         ) { v -> p().edit().putInt("earth_home_blur", Math.round(v * 100)).apply() },
+                        sliderRow(
+                            "تعتيم الشاشة الرئيسية",
+                            "تعتيم خفيف فوق الضبابية حتى الأيقونات وأسماؤها تنقري، يتحكم بيه وحده بدون ما يأثر على الضبابية",
+                            p().getInt("earth_home_dark", 30).coerceIn(0, 100) / 100f
+                        ) { v -> p().edit().putInt("earth_home_dark", Math.round(v * 100)).apply() },
                         row("👁 معاينة الضبابية على الكرة", "تختفي الإعدادات ويبقى بس الكرة والمنزلق، حتى تشوف الوضوح وتخلي اللي يناسبك") {
                             startActivity(Intent(this@SettingsActivity, PreviewActivity::class.java).putExtra("blur_mode", true))
                         },

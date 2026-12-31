@@ -367,13 +367,23 @@ class PreviewActivity : Activity() {
                 override fun onStopTrackingTouch(sb: SeekBar?) {}
             })
             earthPanel.addView(blurText)
-            earthPanel.addView(Ui.text(this, "اضغط المنزلق حتى تختفي الإعدادات وتبقى الكرة والمنزلق بس", 11f, grey))
+            earthPanel.addView(Ui.text(this, "اضغط المنزلق حتى تختفي الإعدادات وتبقى الكرة والمنزلقات بس", 11f, grey))
             earthPanel.addView(blurSeek)
+            val darkText = Ui.text(this, "", 14f).apply { setPadding(0, dp(10), 0, 0) }
+            val darkSeek = SeekBar(this).apply {
+                max = 100
+                progress = Core.prefs(this@PreviewActivity).getInt("earth_home_dark", 30).coerceIn(0, 100)
+            }
+            darkText.text = "تعتيم الشاشة الرئيسية: " + darkSeek.progress + "٪ (يُحفظ)"
+            earthPanel.addView(darkText)
+            earthPanel.addView(darkSeek)
 
             // Fog-adjust mode: everything else disappears, only the globe and this
             // slider stay, so the clarity can be judged on the real picture.
             val blurOnlyText = Ui.text(this, "", 16f, bold = true)
             val blurOnlySeek = SeekBar(this).apply { max = 100 }
+            val darkOnlyText = Ui.text(this, "", 16f, bold = true)
+            val darkOnlySeek = SeekBar(this).apply { max = 100 }
             val blurOnly = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
                 background = Ui.card(this@PreviewActivity, Color.argb(190, 12, 18, 28), 22)
@@ -398,8 +408,35 @@ class PreviewActivity : Activity() {
                 override fun onStartTrackingTouch(sb: SeekBar?) {}
                 override fun onStopTrackingTouch(sb: SeekBar?) {}
             })
+            val applyDark = { p: Int ->
+                darkText.text = "تعتيم الشاشة الرئيسية: " + p + "٪ (يُحفظ)"
+                darkOnlyText.text = "تعتيم الشاشة الرئيسية: " + p + "٪"
+                if (darkSeek.progress != p) darkSeek.progress = p
+                if (darkOnlySeek.progress != p) darkOnlySeek.progress = p
+                Core.prefs(this@PreviewActivity).edit().putInt("earth_home_dark", p).apply()
+                curScreen = "home"
+                e?.setLocked(false, false)
+                e?.setHomeDark(p / 100f)
+                repaint()
+            }
+            darkSeek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(sb: SeekBar?, p: Int, fromUser: Boolean) {
+                    if (fromUser) applyDark(p)
+                }
+                override fun onStartTrackingTouch(sb: SeekBar?) {}
+                override fun onStopTrackingTouch(sb: SeekBar?) {}
+            })
+            darkOnlySeek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(sb: SeekBar?, p: Int, fromUser: Boolean) {
+                    if (fromUser) applyDark(p)
+                }
+                override fun onStartTrackingTouch(sb: SeekBar?) {}
+                override fun onStopTrackingTouch(sb: SeekBar?) {}
+            })
             blurOnly.addView(blurOnlyText)
             blurOnly.addView(blurOnlySeek)
+            blurOnly.addView(darkOnlyText)
+            blurOnly.addView(darkOnlySeek)
             // filled in once the panel and top bar exist (below)
             var showBlurOnly: () -> Unit = {}
             var hideBlurOnly: () -> Unit = {}
@@ -470,6 +507,7 @@ class PreviewActivity : Activity() {
                 top.visibility = View.GONE
                 blurOnly.visibility = View.VISIBLE
                 applyBlur(Core.prefs(this@PreviewActivity).getInt("earth_home_blur", 55).coerceIn(0, 100))
+                applyDark(Core.prefs(this@PreviewActivity).getInt("earth_home_dark", 30).coerceIn(0, 100))
             }
             hideBlurOnly = {
                 blurOnly.visibility = View.GONE

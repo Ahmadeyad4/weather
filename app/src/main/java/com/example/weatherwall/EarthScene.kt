@@ -112,6 +112,7 @@ class EarthScene {
     private var locked = false
     private var lockView = 0
     private var homeBlur = 0.55f   // 0..1, the home-screen fog the person chose
+    private var homeDark = 0.30f   // 0..1, home-screen darkening, controlled separately
     private var blurNow = 0f        // the fog on screen right now, eased toward its target
     private var blurInit = false
     private var synced = false
@@ -168,6 +169,12 @@ class EarthScene {
         homeBlur = v.coerceIn(0f, 1f)
         if (!locked) blurNow = homeBlur
         blurInit = true
+        dirty = true
+    }
+
+    /** Preview: set the home-screen darkening directly while its slider moves. */
+    fun setHomeDark(v: Float) {
+        homeDark = v.coerceIn(0f, 1f)
         dirty = true
     }
 
@@ -489,6 +496,7 @@ class EarthScene {
         val old = p.getInt("earth_view", 0).coerceIn(0, 2)
         lockView = p.getInt("earth_view_lock", old).coerceIn(0, 2)
         homeBlur = p.getInt("earth_home_blur", 55).coerceIn(0, 100) / 100f
+        homeDark = p.getInt("earth_home_dark", 30).coerceIn(0, 100) / 100f
         if (!blurInit) {
             blurNow = blurTarget()
             blurInit = true
@@ -1165,12 +1173,18 @@ class EarthScene {
         if (frameBmp == null || frameBmp!!.width != w || frameBmp!!.height != h) {
             frameBmp?.recycle()
             frameBmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
-            tinyBmp?.recycle()
-            tinyBmp = Bitmap.createBitmap(max(4, w / 16), max(4, h / 16), Bitmap.Config.ARGB_8888)
             midBmps?.forEach { it.recycle() }
             midBmps = arrayOf(2, 4, 8).map { d ->
                 Bitmap.createBitmap(max(4, w / d), max(4, h / d), Bitmap.Config.ARGB_8888)
             }.toTypedArray()
+        }
+        // the fog amount is the blur radius: more fog, smaller picture, more melt
+        val div = 2f + 30f * homeBlur
+        val tw = max(4, (w / div).toInt())
+        val th = max(4, (h / div).toInt())
+        if (tinyBmp == null || tinyBmp!!.width != tw || tinyBmp!!.height != th) {
+            tinyBmp?.recycle()
+            tinyBmp = Bitmap.createBitmap(tw, th, Bitmap.Config.ARGB_8888)
         }
         val frame = frameBmp!!
         skipMoon = true
@@ -1192,7 +1206,8 @@ class EarthScene {
         bmpPaint.alpha = 255
         paint.style = Paint.Style.FILL
         paint.shader = null
-        paint.color = Color.argb((70f * blurNow).toInt().coerceIn(0, 255), 4, 8, 18)
+        val fade = if (homeBlur > 0.01f) (blurNow / homeBlur).coerceIn(0f, 1f) else 0f
+        paint.color = Color.argb((130f * fade * homeDark).toInt().coerceIn(0, 255), 4, 8, 18)
         cv.drawRect(full, paint)
         drawMoon(cv, w, h)
     }
