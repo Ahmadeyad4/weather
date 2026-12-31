@@ -11,7 +11,10 @@ import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RadialGradient
 import android.graphics.Rect
+import android.graphics.RenderEffect
+import android.graphics.RenderNode
 import android.graphics.Shader
+import android.os.Build
 import java.util.Calendar
 import java.util.TimeZone
 import kotlin.math.PI
@@ -1192,6 +1195,29 @@ class EarthScene {
         skipMoon = false
         val full = Rect(0, 0, w, h)
         cv.drawBitmap(frame, null, full, bmpPaint)
+        // a real blur filter from the system itself, where it exists:
+        // radius follows the fog slider, strength follows the unlock fade
+        if (Build.VERSION.SDK_INT >= 31 && cv.isHardwareAccelerated) {
+            val fadeIn = if (homeBlur > 0.01f) (blurNow / homeBlur).coerceIn(0f, 1f) else 0f
+            val radius = (4f + 96f * homeBlur) * fadeIn
+            if (radius > 0.5f) {
+                val node = RenderNode("fog")
+                node.setPosition(0, 0, w, h)
+                val rec = node.beginRecording()
+                rec.drawBitmap(frame, null, full, bmpPaint)
+                node.endRecording()
+                node.setRenderEffect(RenderEffect.createBlurEffect(radius, radius, Shader.TileMode.CLAMP))
+                node.alpha = min(1f, blurNow * 1.7f)
+                cv.drawRenderNode(node)
+            }
+            paint.style = Paint.Style.FILL
+            paint.shader = null
+            val fade = if (homeBlur > 0.01f) (blurNow / homeBlur).coerceIn(0f, 1f) else 0f
+            paint.color = Color.argb((130f * fade * homeDark).toInt().coerceIn(0, 255), 4, 8, 18)
+            cv.drawRect(full, paint)
+            drawMoon(cv, w, h)
+            return
+        }
         val tiny = tinyBmp!!
         // shrink in halving steps: one big jump aliases into visible blocks,
         // stepped shrinking melts detail smoothly like a real blur
