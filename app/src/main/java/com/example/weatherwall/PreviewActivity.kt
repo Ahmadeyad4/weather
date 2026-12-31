@@ -14,6 +14,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.SeekBar
 import android.widget.TextView
 import android.widget.Toast
@@ -397,15 +398,21 @@ class PreviewActivity : Activity() {
             earthPanel.addView(Ui.text(this, "زر 👁 معاينة بالأعلى يعرض الكرة كاملة بدون الأزرار، واضغط على الشاشة لترجع الأزرار.", 11f, grey).apply {
                 setPadding(0, dp(6), 0, 0)
             })
-            root.addView(earthPanel, FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM
+            // the panel is tall, so it scrolls inside the lower part of the screen
+            val earthScroll = ScrollView(this).apply {
+                isVerticalScrollBarEnabled = false
+                addView(earthPanel)
+            }
+            root.addView(earthScroll, FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                (resources.displayMetrics.heightPixels * 0.62f).toInt(), Gravity.BOTTOM
             ).apply { setMargins(dp(12), 0, dp(12), dp(16)) })
             // the full view: the whole globe with nothing over it; a tap on the screen brings the buttons back
             var previewing = false
             val setPreview = { on: Boolean ->
                 previewing = on
                 val vis = if (on) View.GONE else View.VISIBLE
-                earthPanel.visibility = vis
+                earthScroll.visibility = vis
                 top.visibility = vis
             }
             onPvTap = { if (previewing) setPreview(false) }
