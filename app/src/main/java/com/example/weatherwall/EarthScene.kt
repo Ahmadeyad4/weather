@@ -170,6 +170,7 @@ class EarthScene {
     /** Preview: set the home-screen fog directly while the slider moves. */
     fun setHomeBlur(v: Float) {
         homeBlur = v.coerceIn(0f, 1f)
+        homeCacheKey = ""
         if (!locked) blurNow = homeBlur
         blurInit = true
         dirty = true
@@ -178,6 +179,7 @@ class EarthScene {
     /** Preview: set the home-screen darkening directly while its slider moves. */
     fun setHomeDark(v: Float) {
         homeDark = v.coerceIn(0f, 1f)
+        homeCacheKey = ""
         dirty = true
     }
 
@@ -1158,12 +1160,30 @@ class EarthScene {
 
     // ---------------------------------------------------------------- drawing
     private var skipMoon = false
+    private var homeCache: Bitmap? = null
+    private var homeCacheKey = ""
+    private var renderingCache = false
     private var frameBmp: Bitmap? = null
     private var tinyBmp: Bitmap? = null
     private var midBmps: Array<Bitmap>? = null
 
     fun draw(cv: Canvas, w: Int, h: Int) {
         if (w <= 0 || h <= 0) return
+        // the settled home screen is a stored still picture: rendered once when
+        // the fog amount is chosen, then just shown, no blur work per frame
+        if (!renderingCache && !locked && homeBlur > 0.01f && blurNow >= blurTarget() - 0.005f) {
+            val key = "$w,$h,$homeBlur,$homeDark,$lockView,${System.currentTimeMillis() / 3600000L}"
+            if (homeCache == null || homeCacheKey != key) {
+                homeCache?.recycle()
+                homeCache = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+                renderingCache = true
+                draw(Canvas(homeCache!!), w, h)
+                renderingCache = false
+                homeCacheKey = key
+            }
+            cv.drawBitmap(homeCache!!, 0f, 0f, null)
+            return
+        }
         if (blurNow <= 0.01f) {
             drawScene(cv, w, h)
             return
