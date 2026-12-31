@@ -173,6 +173,7 @@ class FarmScene {
     private var moonK = 0f
     private var moonR = 0f
     private var moonLight = 0f
+    private var moonAlt = 1f  // 0 at the horizon, 1 overhead
 
     private val winL = RectF()
     private val winR = RectF()
@@ -767,7 +768,9 @@ class FarmScene {
         }
         if (moonA > 0.02f) {
             // waxing is lit on the right, mirrored south of the equator
-            MoonArt.draw(cv, moonX, moonY, moonR, moonF, (moonF < 0.5f) != south, moonA)
+            // low on the horizon it shines through more air and turns orange
+            val horizonRed = ((0.38f - moonAlt) / 0.38f).coerceIn(0f, 1f) * 0.85f
+            MoonArt.draw(cv, moonX, moonY, moonR, moonF, (moonF < 0.5f) != south, moonA, horizonRed)
         }
     }
 
@@ -787,6 +790,7 @@ class FarmScene {
         val fade = (hc * 3f).coerceIn(0f, 1f)
         val vis = 0.35f + 0.65f * ((dark - 0.3f) / 0.4f).coerceIn(0f, 1f)
         moonA = fade * vis * (1f - ov * 0.8f) * (k * 8f).coerceIn(0f, 1f)
+        moonAlt = hc
         moonLight = if (dark > 0.3f) k * moonA * ((dark - 0.3f) / 0.4f).coerceIn(0f, 1f) else 0f
     }
 

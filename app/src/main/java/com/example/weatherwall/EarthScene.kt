@@ -1097,7 +1097,7 @@ class EarthScene {
         val r = w * 0.055f
         // waxing is lit on the right (on the left south of the equator)
         val litOnRight = (phase < 0.5) != (userLat < 0)
-        MoonArt.draw(cv, cx, cy, r, phase.toFloat(), litOnRight)
+        MoonArt.draw(cv, cx, cy, r, phase.toFloat(), litOnRight, timeMs = System.currentTimeMillis() + timeOffsetMs)
     }
 
     // ---------------------------------------------------------------- drawing

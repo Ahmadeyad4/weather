@@ -6,6 +6,7 @@ import android.graphics.BitmapFactory
 import android.graphics.BlurMaskFilter
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.LightingColorFilter
 import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Path
@@ -15,6 +16,7 @@ import android.graphics.Shader
 import android.util.Base64
 import kotlin.math.PI
 import kotlin.math.cos
+import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.sqrt
 import kotlin.random.Random
@@ -31,6 +33,10 @@ import kotlin.random.Random
  *
  * The phase is the real one, so a quarter moon is a textured half, not a pale semicircle,
  * with a soft glow and shading that deepens toward the terminator and the limb.
+ *
+ * It also reddens the way the real moon does: copper-red inside Earth's shadow during a
+ * lunar eclipse (catalogue below, greatest eclipse in UTC from NASA's eclipse tables),
+ * and orange near the horizon, where the caller passes [draw]'s red strength.
  */
 object MoonArt {
 
@@ -52,14 +58,68 @@ object MoonArt {
         }
     }
 
+    /** A lunar eclipse: greatest eclipse (UTC millis), umbral magnitude and the lengths of
+     *  the umbral and penumbral phases in minutes. Penumbral-only ones have magnitude 0. */
+    private class Eclipse(val greatestUtc: Long, val magnitude: Float, val umbralMin: Float, val penumbralMin: Float)
+
+    private fun utc(y: Int, mo: Int, d: Int, h: Int, mi: Int): Long =
+        java.util.GregorianCalendar(java.util.TimeZone.getTimeZone("UTC")).apply {
+            clear(); set(y, mo - 1, d, h, mi, 0)
+        }.timeInMillis
+
+    // NASA Five Millennium Catalog of Lunar Eclipses (Espenak), 2027-2029
+    private val eclipses = listOf(
+        Eclipse(utc(2027, 2, 20, 23, 13), 0f, 0f, 242f),       // penumbral, faint shading
+        Eclipse(utc(2027, 8, 17, 7, 14), 0f, 0f, 220f),        // penumbral
+        Eclipse(utc(2028, 1, 12, 4, 13), 0.066f, 56f, 252f),   // partial, a small bite
+        Eclipse(utc(2028, 7, 6, 18, 20), 0.389f, 141f, 311f),  // partial
+        Eclipse(utc(2028, 12, 31, 16, 52), 1.246f, 209f, 337f),// total: the blood moon
+        Eclipse(utc(2029, 6, 26, 3, 22), 1.844f, 220f, 336f),  // total, deep
+        Eclipse(utc(2029, 12, 20, 22, 42), 1.117f, 213f, 340f) // total
+    )
+
+    /** Where Earth's shadow is on the moon now: its centre in moon radii from the moon's
+     *  centre (shadow radius 2.2), how much of the disc it covers, and penumbral dimming. */
+    private class Shadow(val x: Float, val y: Float, val cover: Float, val penumbra: Float)
+
+    private fun shadowAt(timeMs: Long): Shadow? {
+        for (e in eclipses) {
+            val dt = (timeMs - e.greatestUtc) / 60000f
+            if (abs(dt) > e.penumbralMin / 2f) continue
+            val pen = cos(PI / 2.0 * dt / (e.penumbralMin / 2f)).toFloat().coerceIn(0f, 1f)
+            if (e.umbralMin <= 0f || abs(dt) > e.umbralMin / 2f) return Shadow(99f, 0f, 0f, pen)
+            val ru = 2.2f
+            val b = abs(ru + 1f - 2f * e.magnitude)
+            val sMax = sqrt(max(0f, (ru + 1f) * (ru + 1f) - b * b))
+            val x = sMax * dt / (e.umbralMin / 2f)   // shadow enters from the left, leaves right
+            val dist = sqrt(x * x + b * b)
+            val cover = ((ru + 1f - dist) / 2f).coerceIn(0f, 1f)
+            return Shadow(x, b, cover, pen)
+        }
+        return null
+    }
+
+    private fun mixColor(c1: Int, c2: Int, t: Float): Int {
+        val k = t.coerceIn(0f, 1f)
+        return Color.argb(
+            Color.alpha(c1),
+            (Color.red(c1) + (Color.red(c2) - Color.red(c1)) * k).toInt(),
+            (Color.green(c1) + (Color.green(c2) - Color.green(c1)) * k).toInt(),
+            (Color.blue(c1) + (Color.blue(c2) - Color.blue(c1)) * k).toInt()
+        )
+    }
+
     /**
      * @param phase 0 = new, 0.25 = first quarter, 0.5 = full, 0.75 = last quarter
      * @param litOnRight which limb carries the light (the caller flips it south of the equator)
      * @param alpha 0..1 overall strength, for fading with cloud and daylight
+     * @param red 0..1 horizon reddening: 1 is the orange moon just risen or about to set
+     * @param timeMs the moment to show, for the eclipse shadow
      */
     fun draw(
         cv: Canvas, cx: Float, cy: Float, r: Float,
-        phase: Float = 0.5f, litOnRight: Boolean = true, alpha: Float = 1f
+        phase: Float = 0.5f, litOnRight: Boolean = true, alpha: Float = 1f,
+        red: Float = 0f, timeMs: Long = System.currentTimeMillis()
     ) {
         if (r <= 1f || alpha <= 0.01f) return
         val a = alpha.coerceIn(0f, 1f)
@@ -69,6 +129,9 @@ object MoonArt {
         val p = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
         val dest = RectF(cx - r, cy - r, cx + r, cy + r)
         val bmp = photo ?: surface()
+        val shadow = shadowAt(timeMs)
+        // how red the whole scene of the moon is: horizon orange, or blood-moon copper
+        val redness = max(red.coerceIn(0f, 1f), (shadow?.cover ?: 0f) * 0.9f)
 
         // halo, strongest at full moon and gone at new moon
         if (lit > 0.02f) {
@@ -77,8 +140,12 @@ object MoonArt {
             p.shader = RadialGradient(
                 cx, cy, gr,
                 intArrayOf(
-                    Color.argb((80f * a * lit).toInt(), 235, 238, 255),
-                    Color.argb((26f * a * lit).toInt(), 205, 218, 255),
+                    Color.argb((80f * a * lit).toInt(), 235, 238, 255).let {
+                        mixColor(it, Color.argb((80f * a * lit).toInt(), 255, 150, 90), redness)
+                    },
+                    Color.argb((26f * a * lit).toInt(), 205, 218, 255).let {
+                        mixColor(it, Color.argb((26f * a * lit).toInt(), 240, 110, 70), redness)
+                    },
                     Color.argb(0, 190, 205, 255)
                 ),
                 floatArrayOf(0f, 0.42f, 1f), Shader.TileMode.CLAMP
@@ -113,6 +180,52 @@ object MoonArt {
         cv.drawBitmap(bmp, null, dest, p)
         p.alpha = 255
 
+        // penumbral shading: a faint grey veil before and after the real shadow
+        if (shadow != null && shadow.penumbra > 0.02f && shadow.cover < 1f) {
+            p.color = Color.argb((64f * a * shadow.penumbra * (1f - shadow.cover)).toInt(), 40, 36, 44)
+            cv.drawRect(dest, p)
+        }
+
+        // horizon orange: the same surface through a long path of air
+        if (red > 0.02f) {
+            val t = red.coerceIn(0f, 1f)
+            p.colorFilter = LightingColorFilter(
+                Color.rgb(255, (255f - 107f * t).toInt(), (255f - 168f * t).toInt()), 0
+            )
+            p.alpha = (255f * a).toInt()
+            cv.drawBitmap(bmp, null, dest, p)
+            p.alpha = 255
+            p.colorFilter = null
+        }
+
+        // Earth's shadow: inside the umbra only red light bent through our atmosphere
+        // reaches the moon, so that part turns copper while keeping its surface detail
+        if (shadow != null && shadow.cover > 0.005f) {
+            val sx = cx + shadow.x * r
+            val sy = cy + shadow.y * r
+            val sr = 2.2f * r
+            cv.save()
+            val umbra = Path().apply { addCircle(sx, sy, sr, Path.Direction.CW) }
+            cv.clipPath(umbra)
+            p.colorFilter = LightingColorFilter(Color.rgb(140, 61, 43), 0)
+            p.alpha = (255f * a).toInt()
+            cv.drawBitmap(bmp, null, dest, p)
+            p.alpha = 255
+            p.colorFilter = null
+            cv.restore()
+            // the umbra's edge glows orange where the shadow is thinnest
+            p.style = Paint.Style.STROKE
+            p.strokeWidth = r * 0.10f
+            p.maskFilter = BlurMaskFilter(r * 0.06f, BlurMaskFilter.Blur.NORMAL)
+            p.color = Color.argb((90f * a).toInt(), 255, 130, 70)
+            cv.save()
+            cv.clipPath(path)
+            cv.drawCircle(sx, sy, sr, p)
+            cv.restore()
+            p.maskFilter = null
+            p.style = Paint.Style.FILL
+        }
+
         // light falls off toward the terminator: bright at the lit limb, dusky where night starts
         val termX = cx + side * k * r
         p.shader = LinearGradient(
@@ -144,7 +257,7 @@ object MoonArt {
         // a hair of light on the lit limb itself
         p.style = Paint.Style.STROKE
         p.strokeWidth = max(1f, r * 0.022f)
-        p.color = Color.argb((150f * a * lit).toInt(), 255, 252, 238)
+        p.color = mixColor(Color.argb((150f * a * lit).toInt(), 255, 252, 238), Color.argb((150f * a * lit).toInt(), 255, 150, 95), redness)
         val start = if (litOnRight) -90f else 90f
         cv.drawArc(dest, start, 180f, false, p)
         p.style = Paint.Style.FILL
