@@ -104,12 +104,16 @@ class EarthScene {
     private var view = 0
     private var camRoll = 0.0
 
-    // lock screen / home screen: each has its own view; when the phone is unlocked the globe glides from one to the other
+    // One fixed view for both screens: clear on the lock screen, frosted on the home
+    // screen so the icons stay readable. Unlocking only brings the fog in, the globe
+    // itself does not move or change shape.
     private var viewFrom = 0
     private var morph = 1f          // 0 = still at viewFrom, 1 = arrived at view
     private var locked = false
     private var lockView = 0
-    private var homeView = 0
+    private var homeBlur = 0.55f   // 0..1, the home-screen fog the person chose
+    private var blurNow = 0f        // the fog on screen right now, eased toward its target
+    private var blurInit = false
     private var synced = false
     private val camA = DoubleArray(6)
     private val camB = DoubleArray(6)
@@ -117,8 +121,11 @@ class EarthScene {
     /** How long the glide takes: from or to the whole globe 0.6 s; between the horizon and the tilted view it is quicker. */
     private fun glideSecs(): Float = if (viewFrom != 0 && view != 0) 0.4f else 0.6f
 
-    /** Which view the globe should show for the current screen (lock or home). */
-    private fun targetView() = if (locked) lockView else homeView
+    /** The one view both screens show. */
+    private fun targetView() = lockView
+
+    /** Fog target: none on the lock screen, the chosen amount on the home screen. */
+    private fun blurTarget() = if (locked) 0f else homeBlur
 
     private fun retarget(nv: Int, animate: Boolean) {
         if (!animate) {
@@ -144,14 +151,24 @@ class EarthScene {
         dirty = true
     }
 
-    /** The phone went to the lock screen (false = unlocked, home screen). [animate]: glide to that screen's view. */
+    /** The phone went to the lock screen (false = unlocked, home screen).
+     *  [animate]: ease the fog in or out instead of jumping. The globe stays put. */
     fun setLocked(l: Boolean, animate: Boolean) {
-        if (l == locked) {
-            if (!animate) retarget(targetView(), false)
-            return
-        }
         locked = l
-        retarget(targetView(), animate)
+        retarget(targetView(), false)
+        if (!animate || !blurInit) {
+            blurNow = blurTarget()
+            blurInit = true
+        }
+        dirty = true
+    }
+
+    /** Preview: set the home-screen fog directly while the slider moves. */
+    fun setHomeBlur(v: Float) {
+        homeBlur = v.coerceIn(0f, 1f)
+        if (!locked) blurNow = homeBlur
+        blurInit = true
+        dirty = true
     }
 
     /** 0 = whole globe, 1 = zoomed in to half of it. */
@@ -471,7 +488,11 @@ class EarthScene {
         }
         val old = p.getInt("earth_view", 0).coerceIn(0, 2)
         lockView = p.getInt("earth_view_lock", old).coerceIn(0, 2)
-        homeView = p.getInt("earth_view_home", old).coerceIn(0, 2)
+        homeBlur = p.getInt("earth_home_blur", 55).coerceIn(0, 100) / 100f
+        if (!blurInit) {
+            blurNow = blurTarget()
+            blurInit = true
+        }
         retarget(targetView(), synced)
         synced = true
         wEast = Fx.windEast(c)
@@ -519,6 +540,10 @@ class EarthScene {
         cloud = null
         globe?.recycle()
         globe = null
+        frameBmp?.recycle()
+        frameBmp = null
+        tinyBmp?.recycle()
+        tinyBmp = null
         space?.recycle()
         space = null
         pix = IntArray(0)
@@ -566,7 +591,7 @@ class EarthScene {
         }
 
     /** True while frames are still needed quickly: gliding between views or loading the pictures. */
-    val busy get() = morph < 1f || !loaded
+    val busy get() = morph < 1f || !loaded || abs(blurNow - blurTarget()) > 0.005f
 
     /** Advances the camera and the clouds by the time passed since the last frame. */
     fun tick() {
@@ -586,6 +611,16 @@ class EarthScene {
         if (morph < 1f) {
             // a little over half a second from one view to the other
             morph = min(1f, morph + dtRaw / glideSecs())
+            dirty = true
+        }
+        val bt = blurTarget()
+        if (abs(blurNow - bt) > 0.005f) {
+            // the fog settles in about half a second after unlocking
+            val step = dtRaw / 0.5f
+            blurNow = if (bt > blurNow) min(bt, blurNow + step) else max(bt, blurNow - step)
+            dirty = true
+        } else if (blurNow != bt) {
+            blurNow = bt
             dirty = true
         }
         val d = zoomTarget - zoom
@@ -1101,7 +1136,44 @@ class EarthScene {
     }
 
     // ---------------------------------------------------------------- drawing
+    private var frameBmp: Bitmap? = null
+    private var tinyBmp: Bitmap? = null
+
     fun draw(cv: Canvas, w: Int, h: Int) {
+        if (w <= 0 || h <= 0) return
+        if (blurNow <= 0.01f) {
+            drawScene(cv, w, h)
+            return
+        }
+        // Frosted home screen: the same scene, drawn small and blown back up so every
+        // detail melts, mixed over the sharp scene by the chosen percentage, with a
+        // dark veil so white icon labels read on the bright side of the globe.
+        val fw = max(8, w / 2)
+        val fh = max(8, h / 2)
+        if (frameBmp == null || frameBmp!!.width != fw || frameBmp!!.height != fh) {
+            frameBmp?.recycle()
+            frameBmp = Bitmap.createBitmap(fw, fh, Bitmap.Config.ARGB_8888)
+            tinyBmp?.recycle()
+            tinyBmp = Bitmap.createBitmap(max(4, w / 18), max(4, h / 18), Bitmap.Config.ARGB_8888)
+        }
+        val frame = frameBmp!!
+        val fc = Canvas(frame)
+        fc.scale(fw.toFloat() / w, fh.toFloat() / h)
+        drawScene(fc, w, h)
+        val full = Rect(0, 0, w, h)
+        cv.drawBitmap(frame, null, full, bmpPaint)
+        val tiny = tinyBmp!!
+        Canvas(tiny).drawBitmap(frame, null, Rect(0, 0, tiny.width, tiny.height), bmpPaint)
+        bmpPaint.alpha = (255f * blurNow).toInt().coerceIn(0, 255)
+        cv.drawBitmap(tiny, null, full, bmpPaint)
+        bmpPaint.alpha = 255
+        paint.style = Paint.Style.FILL
+        paint.shader = null
+        paint.color = Color.argb((110f * blurNow).toInt().coerceIn(0, 255), 4, 8, 18)
+        cv.drawRect(full, paint)
+    }
+
+    private fun drawScene(cv: Canvas, w: Int, h: Int) {
         if (w <= 0 || h <= 0) return
         ensureSpace(w, h)
         space?.let { cv.drawBitmap(it, 0f, 0f, null) }

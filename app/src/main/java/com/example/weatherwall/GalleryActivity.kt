@@ -269,6 +269,7 @@ class GalleryActivity : Activity() {
         val e = EarthScene()
         try {
             e.sync(this, true)
+            e.setLocked(true, false)
             e.setWeather("clear", 0.5f, 0.2f)
             e.tick()
             e.draw(Canvas(b), w, h)

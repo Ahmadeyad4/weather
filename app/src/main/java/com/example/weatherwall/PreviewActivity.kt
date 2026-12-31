@@ -260,16 +260,17 @@ class PreviewActivity : Activity() {
             panel.visibility = View.GONE
             val e = pv.fx.earth
             val timeChips = LinkedHashMap<String, TextView>()
-            val lockChips = LinkedHashMap<String, TextView>()
-            val homeChips = LinkedHashMap<String, TextView>()
+            val shapeChips = LinkedHashMap<String, TextView>()
+            val screenChips = LinkedHashMap<String, TextView>()
             val lightChips = LinkedHashMap<String, TextView>()
             val fixedChips = LinkedHashMap<String, TextView>()
             var curTime = "auto"
             var curFixed = if (Core.prefs(this).getBoolean("earth_fixed", false)) "1" else "0"
             var curLights = if (Core.prefs(this).getBoolean("earth_lights", false)) "1" else "0"
             val oldView = Core.prefs(this).getInt("earth_view", 0)
-            var curLock = Core.prefs(this).getInt("earth_view_lock", oldView).toString()
-            var curHome = Core.prefs(this).getInt("earth_view_home", oldView).toString()
+            var curShape = Core.prefs(this).getInt("earth_view_lock", oldView).toString()
+            var curScreen = "lock"
+            e?.setLocked(true, false)
             val hours = mapOf("dawn" to 6.5f, "day" to 12f, "dusk" to 17.5f, "night" to 0f)
             val grey = 0xFF9AA7B8.toInt()
             val timeText = Ui.text(this, "", 14f).apply { setPadding(0, dp(10), 0, 0) }
@@ -280,8 +281,8 @@ class PreviewActivity : Activity() {
             }
             val repaint = {
                 timeChips.forEach { (k, v) -> v.background = Ui.card(this, if (k == curTime) on else off, 14) }
-                lockChips.forEach { (k, v) -> v.background = Ui.card(this, if (k == curLock) on else off, 14) }
-                homeChips.forEach { (k, v) -> v.background = Ui.card(this, if (k == curHome) on else off, 14) }
+                shapeChips.forEach { (k, v) -> v.background = Ui.card(this, if (k == curShape) on else off, 14) }
+                screenChips.forEach { (k, v) -> v.background = Ui.card(this, if (k == curScreen) on else off, 14) }
                 lightChips.forEach { (k, v) -> v.background = Ui.card(this, if (k == curLights) on else off, 14) }
                 fixedChips.forEach { (k, v) -> v.background = Ui.card(this, if (k == curFixed) on else off, 14) }
             }
@@ -331,28 +332,52 @@ class PreviewActivity : Activity() {
             earthPanel.addView(timeText)
             earthPanel.addView(seek)
             val shapes = listOf("0" to "كاملة", "1" to "الأفق", "2" to "مائلة")
-            earthPanel.addView(Ui.text(this, "شكل الكرة بشاشة القفل 🔒 (يُحفظ)", 12f, grey).apply { setPadding(0, dp(10), 0, 0) })
-            earthPanel.addView(chipRow(shapes, lockChips) { k ->
-                curLock = k
+            earthPanel.addView(Ui.text(this, "شكل الكرة، ثابت بالقفل والرئيسية (يُحفظ)", 12f, grey).apply { setPadding(0, dp(10), 0, 0) })
+            earthPanel.addView(chipRow(shapes, shapeChips) { k ->
+                curShape = k
                 Core.prefs(this).edit().putInt("earth_view_lock", k.toInt()).apply()
                 e?.sync(this)
-                e?.setLocked(true, true)
                 repaint()
             })
-            earthPanel.addView(Ui.text(this, "شكل الكرة بالشاشة الرئيسية 🏠 (يُحفظ)", 12f, grey).apply { setPadding(0, dp(10), 0, 0) })
-            earthPanel.addView(chipRow(shapes, homeChips) { k ->
-                curHome = k
-                Core.prefs(this).edit().putInt("earth_view_home", k.toInt()).apply()
-                e?.sync(this)
-                e?.setLocked(false, true)
+            earthPanel.addView(Ui.text(this, "المعاينة: القفل واضحة، والرئيسية ضبابية حتى الأيقونات تنقري", 12f, grey).apply { setPadding(0, dp(10), 0, 0) })
+            earthPanel.addView(chipRow(listOf("lock" to "🔒 شاشة القفل", "home" to "🏠 الشاشة الرئيسية"), screenChips) { k ->
+                curScreen = k
+                e?.setLocked(k == "lock", true)
                 repaint()
             })
-            earthPanel.addView(Ui.text(this, "▶ جرّب حركة فتح القفل", 14f).apply {
+            val blurText = Ui.text(this, "", 14f).apply { setPadding(0, dp(10), 0, 0) }
+            val blurSeek = SeekBar(this).apply {
+                max = 100
+                progress = Core.prefs(this@PreviewActivity).getInt("earth_home_blur", 55).coerceIn(0, 100)
+            }
+            blurText.text = "ضبابية الشاشة الرئيسية: " + blurSeek.progress + "٪ (يُحفظ)"
+            blurSeek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(sb: SeekBar?, p: Int, fromUser: Boolean) {
+                    if (!fromUser) return
+                    blurText.text = "ضبابية الشاشة الرئيسية: " + p + "٪ (يُحفظ)"
+                    Core.prefs(this@PreviewActivity).edit().putInt("earth_home_blur", p).apply()
+                    curScreen = "home"
+                    e?.setLocked(false, false)
+                    e?.setHomeBlur(p / 100f)
+                    repaint()
+                }
+                override fun onStartTrackingTouch(sb: SeekBar?) {}
+                override fun onStopTrackingTouch(sb: SeekBar?) {}
+            })
+            earthPanel.addView(blurText)
+            earthPanel.addView(blurSeek)
+            earthPanel.addView(Ui.text(this, "▶ جرّب فتح القفل", 14f).apply {
                 setPadding(dp(14), dp(8), dp(14), dp(8))
                 background = Ui.card(this@PreviewActivity, off, 14)
                 setOnClickListener {
+                    curScreen = "lock"
                     e?.setLocked(true, false)
-                    root.postDelayed({ e?.setLocked(false, true) }, 900L)
+                    repaint()
+                    root.postDelayed({
+                        curScreen = "home"
+                        e?.setLocked(false, true)
+                        repaint()
+                    }, 900L)
                 }
             })
             earthPanel.addView(Ui.text(this, "الإضاءة (يُحفظ)", 12f, grey).apply { setPadding(0, dp(10), 0, 0) })
