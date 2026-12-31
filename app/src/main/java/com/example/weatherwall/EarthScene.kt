@@ -1160,7 +1160,7 @@ class EarthScene {
 
     // ---------------------------------------------------------------- drawing
     private var skipMoon = false
-    private var homeCache: Bitmap? = null
+    private var homeNode: RenderNode? = null
     private var homeCacheKey = ""
     private var renderingCache = false
     private var frameBmp: Bitmap? = null
@@ -1171,17 +1171,23 @@ class EarthScene {
         if (w <= 0 || h <= 0) return
         // the settled home screen is a stored still picture: rendered once when
         // the fog amount is chosen, then just shown, no blur work per frame
-        if (!renderingCache && !locked && homeBlur > 0.01f && blurNow >= blurTarget() - 0.005f) {
+        if (!renderingCache && !locked && homeBlur > 0.01f && blurNow >= blurTarget() - 0.005f &&
+            Build.VERSION.SDK_INT >= 31 && cv.isHardwareAccelerated) {
             val key = "$w,$h,$homeBlur,$homeDark,$lockView,${System.currentTimeMillis() / 3600000L}"
-            if (homeCache == null || homeCacheKey != key) {
-                homeCache?.recycle()
-                homeCache = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+            if (homeNode == null || homeCacheKey != key) {
+                // record the settled home picture once, blur filter included,
+                // then showing it is just replaying the recording
+                val node = RenderNode("home")
+                node.setPosition(0, 0, w, h)
+                val rec = node.beginRecording()
                 renderingCache = true
-                draw(Canvas(homeCache!!), w, h)
+                draw(rec, w, h)
                 renderingCache = false
+                node.endRecording()
+                homeNode = node
                 homeCacheKey = key
             }
-            cv.drawBitmap(homeCache!!, 0f, 0f, null)
+            cv.drawRenderNode(homeNode!!)
             return
         }
         if (blurNow <= 0.01f) {
