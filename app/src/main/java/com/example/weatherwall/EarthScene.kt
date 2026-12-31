@@ -629,8 +629,8 @@ class EarthScene {
         }
         val bt = blurTarget()
         if (abs(blurNow - bt) > 0.005f) {
-            // the fog settles in about half a second after unlocking
-            val step = dtRaw / 0.35f
+            // the fog settles fast, with the unlock animation itself
+            val step = dtRaw / 0.18f
             blurNow = if (bt > blurNow) min(bt, blurNow + step) else max(bt, blurNow - step)
             dirty = true
         } else if (blurNow != bt) {
