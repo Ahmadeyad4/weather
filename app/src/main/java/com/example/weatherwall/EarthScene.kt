@@ -124,8 +124,8 @@ class EarthScene {
     /** The one view both screens show. */
     private fun targetView() = lockView
 
-    /** Fog target: none on the lock screen, the chosen amount on the home screen. */
-    private fun blurTarget() = if (locked) 0f else homeBlur
+    /** The same darkening on both screens, so nothing appears or vanishes on unlock. */
+    private fun blurTarget() = homeBlur
 
     private fun retarget(nv: Int, animate: Boolean) {
         if (!animate) {
