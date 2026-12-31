@@ -1135,12 +1135,11 @@ class EarthScene {
         // one place on both screens; on the home screen it drifts around that same place
         var cx = w * 0.80f
         var cy = h * 0.29f
-        if (!locked) {
-            // home screen: only the moon moves, drifting slowly back and forth up there
-            val ph = (System.currentTimeMillis() % 120000L) / 120000.0 * 2.0 * PI
-            cx = w * (0.80f + 0.08f * sin(ph).toFloat())
-            cy = h * (0.29f - 0.02f * cos(ph).toFloat())
-        }
+        // the same drift on both screens, timed by the clock, so unlocking
+        // never makes the moon jump from one place to another
+        val ph = (System.currentTimeMillis() % 120000L) / 120000.0 * 2.0 * PI
+        cx = w * (0.80f + 0.08f * sin(ph).toFloat())
+        cy = h * (0.29f - 0.02f * cos(ph).toFloat())
         val r = w * 0.055f
         // waxing is lit on the right (on the left south of the equator)
         val litOnRight = (phase < 0.5) != (userLat < 0)
