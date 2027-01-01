@@ -67,6 +67,15 @@ class RainWallpaperService : WallpaperService() {
         }
         private var lastLockCheck = 0L
         private var lockSeenAt = 0L
+        /** Unlocking is an event, not something to poll for: this fires once when it happens. */
+        private val userPresent = object : BroadcastReceiver() {
+            override fun onReceive(c: Context?, i: Intent?) {
+                lockedNow = false
+                lockSeenAt = 0L
+                earthScene.setLocked(false, visible)
+                if (visible) drawFrame(true)
+            }
+        }
 
         private val frame = object : Runnable {
             override fun run() {
@@ -82,10 +91,12 @@ class RainWallpaperService : WallpaperService() {
             super.onCreate(surfaceHolder)
             setTouchEventsEnabled(true)
             try { registerReceiver(screenOff, IntentFilter(Intent.ACTION_SCREEN_OFF)) } catch (e: Throwable) {}
+            try { registerReceiver(userPresent, IntentFilter(Intent.ACTION_USER_PRESENT)) } catch (e: Throwable) {}
         }
 
         override fun onDestroy() {
             try { unregisterReceiver(screenOff) } catch (e: Throwable) {}
+            try { unregisterReceiver(userPresent) } catch (e: Throwable) {}
             super.onDestroy()
         }
 
@@ -220,7 +231,9 @@ class RainWallpaperService : WallpaperService() {
 
         private fun drawFrame(skipLock: Boolean = false) {
             readCond(false)
-            if (!skipLock) checkLock(false)
+            // no lock polling while drawing: lock state changes arrive as
+            // events (screen off, user present, visibility), so the home
+            // picture and its fog stay exactly as stored
             val holder = surfaceHolder
             var cv: Canvas? = null
             try {
