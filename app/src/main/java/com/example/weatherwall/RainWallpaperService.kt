@@ -66,6 +66,7 @@ class RainWallpaperService : WallpaperService() {
             }
         }
         private var lastLockCheck = 0L
+        private var lockSeenAt = 0L
 
         private val frame = object : Runnable {
             override fun run() {
@@ -126,6 +127,15 @@ class RainWallpaperService : WallpaperService() {
             if (l && !sawLock) {
                 sawLock = true
                 Core.prefs(this@RainWallpaperService).edit().putBoolean("saw_keyguard", true).apply()
+            }
+            // a brief locked reading while the home screen is up is a flicker,
+            // not a lock: only believe it if it stays, so the fog cannot
+            // vanish and return on its own. Unlocking is believed at once.
+            if (l && !lockedNow && !force) {
+                if (lockSeenAt == 0L) lockSeenAt = now
+                if (now - lockSeenAt < 700L) return
+            } else {
+                lockSeenAt = 0L
             }
             if (force || l != lockedNow) {
                 lockedNow = l
