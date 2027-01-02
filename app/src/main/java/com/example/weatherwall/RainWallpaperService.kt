@@ -163,7 +163,7 @@ class RainWallpaperService : WallpaperService() {
             needsWarm = true
             loadBase()
             readCond(true)
-            checkLock(true)
+            checkLock(false)
         }
 
         override fun onVisibilityChanged(v: Boolean) {
@@ -172,7 +172,7 @@ class RainWallpaperService : WallpaperService() {
             if (v) {
                 loadBase()
                 readCond(true)
-                checkLock(true)
+                checkLock(false)
                 handler.post(frame)
             }
         }
