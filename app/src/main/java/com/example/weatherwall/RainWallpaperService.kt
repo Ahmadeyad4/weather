@@ -230,6 +230,14 @@ class RainWallpaperService : WallpaperService() {
         }
 
         private fun drawFrame(skipLock: Boolean = false) {
+            // Samsung can run one engine for the lock screen and one for the
+            // home screen on the same surface; each must draw only its own
+            // screen, or the clear and foggy pictures take turns flickering
+            if (android.os.Build.VERSION.SDK_INT >= 30) {
+                val flags = try { wallpaperFlags } catch (e: Throwable) { 0 }
+                if (flags == WallpaperManager.FLAG_LOCK && !lockedNow) return
+                if (flags == WallpaperManager.FLAG_SYSTEM && lockedNow) return
+            }
             readCond(false)
             // no lock polling while drawing: lock state changes arrive as
             // events (screen off, user present, visibility), so the home
